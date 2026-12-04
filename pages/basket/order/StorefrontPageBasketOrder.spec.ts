@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, h, nextTick, reactive } from "vue";
+import { createI18n } from "vue-i18n";
 
 vi.mock("@selldone/components-vue/plugins/notification/NotificationService.ts", () => ({
   default: { showErrorAlert: vi.fn(), showLaravelError: vi.fn() },
@@ -9,7 +11,7 @@ vi.mock("@selldone/components-vue/plugins/gtag/GtagEcommerce", () => ({
   GtagEcommerce: { MeasuringPurchasesBasket: vi.fn() },
 }));
 vi.mock("@selldone/core-js", () => ({
-  Basket: { Status: { Payed: { code: "Payed" }, COD: { code: "COD" } } },
+  Basket: { Status: { Open: { code: "Open" }, Payed: { code: "Payed" }, COD: { code: "COD" } } },
 }));
 vi.mock("@selldone/core-js/enums/product/ProductType", () => ({
   ProductType: { FILE: { code: "FILE" } },
@@ -19,11 +21,11 @@ vi.mock("@selldone/core-js/helper/shop/ShopOptionsHelper", () => ({
   ShopOptionsHelper: { HasGuestCheckout: () => true },
 }));
 vi.mock("@selldone/components-vue/mixin/auth/AuthMixin.ts", () => ({ default: {} }));
-vi.mock("@selldone/components-vue/mixin/route/RouteMixin.ts", () => ({ RouteMixin: {} }));
-vi.mock("@selldone/components-vue/mixin/template/TemplateMixin.ts", () => ({ default: {} }));
-vi.mock("@selldone/components-vue/utils/events/EventBus.ts", () => ({ EventBus: {} }));
-vi.mock("@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue", () => ({ default: {} }));
-vi.mock("@selldone/components-vue/storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue", () => ({ default: {} }));
+vi.mock("@selldone/components-vue/mixin/route/RouteMixin.ts", () => ({ RouteMixin: { methods: { buildReturnRoute: () => ({}) } } }));
+vi.mock("@selldone/components-vue/mixin/template/TemplateMixin.ts", () => ({ default: { data: () => ({ ThemeColorDeepDark: "surface" }) } }));
+vi.mock("@selldone/components-vue/utils/events/EventBus.ts", () => ({ EventBus: { $on: vi.fn(), $off: vi.fn() } }));
+vi.mock("@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue", () => ({ default: { render: () => null } }));
 
 import OrderPage from "./StorefrontPageBasketOrder.vue";
 import FileList from "@selldone/components-vue/storefront/product/file/SShopProductFilesList.vue";
@@ -66,6 +68,9 @@ describe("FILE order guest download access", () => {
       $route: { params: { basket_id: orderId }, query },
       basket: null as any,
       busy: false,
+      get orderAccessScope() {
+        return OrderPage.computed!.orderAccessScope.call(this);
+      },
     };
   }
 
@@ -97,6 +102,7 @@ describe("FILE order guest download access", () => {
     expect(ctx.basket.code).toBe(paidCode);
 
     expect(await download(ctx)).toMatchObject({ code: paidCode, basket_id: orderId });
+    expect(OrderPage.computed!.documentAccess.call(ctx)).toMatchObject({ code: paidCode });
     expect(headers["S-Guest"]).toBe(openCode);
     expect(localStorage.getItem("guest-code")).toBe(openCode);
   });
@@ -119,6 +125,7 @@ describe("FILE order guest download access", () => {
     expect(history).not.toHaveBeenCalled();
     expect(ctx.basket.code).toBeUndefined();
     expect(await download(ctx)).toMatchObject({ code: undefined, basket_id: orderId });
+    expect(OrderPage.computed!.documentAccess.call(ctx).code).toBeUndefined();
   });
 
   it("preserves signed-order proof without attaching an unrelated guest code", async () => {
@@ -131,6 +138,73 @@ describe("FILE order guest download access", () => {
       basket_id: orderId,
       ...query,
     });
+    expect(OrderPage.computed!.documentAccess.call(ctx)).toEqual({ code: undefined, ...query });
+  });
+
+  it("discards a basket response after signed order access changes", async () => {
+    let resolve!: (value: object) => void;
+    get.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const ctx = context(null, { signature: "first-synthetic-proof", timestamp: "12345" });
+    OrderPage.methods!.fetchOrderInfo.call(ctx);
+    ctx.$route.query.signature = "second-synthetic-proof";
+    await fetchOrder(ctx);
+
+    resolve({ data: { basket: { id: orderId + 1, status: "Payed" } } });
+    await Promise.resolve();
+    expect(ctx.basket.id).toBe(orderId);
+  });
+
+  it("only lets the loaded order mount credit notes in the current route", async () => {
+    const ctx = context();
+    const visible = () => OrderPage.computed!.showCreditNotes.call(ctx);
+    expect(visible()).toBe(false);
+    await fetchOrder(ctx);
+    expect(visible()).toBe(true);
+    ctx.basket.status = "Open";
+    expect(visible()).toBe(false);
+    ctx.basket.status = "Canceled";
+    expect(visible()).toBe(true);
+    ctx.$route.params.basket_id++;
+    expect(visible()).toBe(false);
+  });
+
+  it("loads credit notes through the rendered order only after its basket arrives", async () => {
+    let resolveOrder!: (value: object) => void;
+    get.mockReturnValueOnce(new Promise((resolve) => { resolveOrder = resolve; }));
+    get.mockResolvedValueOnce({ data: { credit_notes: [] } });
+    get.mockReturnValueOnce(new Promise(() => {}));
+    window.XAPI.GET_ORDER_BASKET_CREDIT_NOTES = (_shop, id) => `/orders/${id}/credit-notes`;
+
+    const route = reactive({ params: { basket_id: orderId }, query: {} });
+    const host = document.createElement("div");
+    const app = createApp(OrderPage);
+    app.config.globalProperties.$route = route;
+    app.config.globalProperties.USER = () => null;
+    app.provide("$shop", { name: "synthetic-shop" });
+    app.use(createI18n({ legacy: false, locale: "en", missingWarn: false }));
+    for (const component of ["VCard", "VToolbar", "VSpacer", "UButtonCircle", "RouterView"]) {
+      app.component(component, (_, { slots }) => h("div", slots.default?.()));
+    }
+    app.mount(host);
+    try {
+      expect(get.mock.calls.map(([url]) => url)).toEqual([`/orders/${orderId}`]);
+      resolveOrder({ data: { basket: { id: orderId, status: "Payed" } } });
+      await vi.waitFor(() => expect(get).toHaveBeenNthCalledWith(
+        2,
+        `/orders/${orderId}/credit-notes`,
+        expect.objectContaining({ params: expect.objectContaining({ code: paidCode }) }),
+      ));
+
+      route.params.basket_id++;
+      await nextTick();
+      expect(get.mock.calls.map(([url]) => url)).toEqual([
+        `/orders/${orderId}`,
+        `/orders/${orderId}/credit-notes`,
+        `/orders/${orderId + 1}`,
+      ]);
+    } finally {
+      app.unmount();
+    }
   });
 
   it("does not substitute the new open basket code when order history is missing", async () => {

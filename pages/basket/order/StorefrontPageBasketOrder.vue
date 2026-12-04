@@ -74,6 +74,12 @@
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Order > Card ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
 
     <v-card class="s--card-window-content" flat style="min-height: 80vh">
+      <storefront-order-credit-notes
+        v-if="showCreditNotes"
+        :shop-name="$shop.name"
+        :basket-id="basket.id"
+        :access="documentAccess"
+      />
       <router-view
         v-if="basket"
         :basket="basket"
@@ -95,12 +101,17 @@ import { Basket } from "@selldone/core-js";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import {EventBus} from "@selldone/components-vue/utils/events/EventBus.ts";
+import StorefrontOrderCreditNotes from "./StorefrontOrderCreditNotes.vue";
 
 export default {
   name: "StorefrontPageBasketOrder",
   mixins: [RouteMixin, TemplateMixin],
 
-  components: { ULoadingEllipsis, SOrderDeliveryStatusStepper },
+  components: {
+    ULoadingEllipsis,
+    SOrderDeliveryStatusStepper,
+    StorefrontOrderCreditNotes,
+  },
   inject: ["$shop"],
   props: {},
 
@@ -113,6 +124,35 @@ export default {
   },
 
   computed: {
+    showCreditNotes() {
+      return (
+        !!this.$shop?.name &&
+        !!this.basket &&
+        this.basket.status !== Basket.Status.Open.code &&
+        String(this.basket.id) === String(this.$route.params.basket_id)
+      );
+    },
+
+    orderAccessScope() {
+      return JSON.stringify([
+        this.$shop?.name,
+        this.USER()?.id,
+        this.$route.params.basket_id,
+        this.$route.query.signature,
+        this.$route.query.timestamp,
+      ]);
+    },
+
+    documentAccess() {
+      const { signature, timestamp } = this.$route.query;
+      return {
+        code:
+          !signature && !this.USER() ? this.basket?.code || undefined : undefined,
+        signature,
+        timestamp,
+      };
+    },
+
     isSubscription() {
       return this.basket && this.basket.type === ProductType.SUBSCRIPTION.code;
     },
@@ -166,7 +206,7 @@ export default {
           `Order ${type.basket_code}-` + this.$route.params.basket_id,
         ); // Set Page Title!
     },
-    "$route.params.basket_id"() {
+    orderAccessScope() {
       this.basket = null; // Force re-render page!
       this.fetchOrderInfo();
     },
@@ -187,8 +227,11 @@ export default {
 
   methods: {
     fetchOrderInfo() {
-      this.busy = true;
       const basket_id = this.$route.params.basket_id;
+      if (!this.$shop?.name || !basket_id) return;
+
+      this.busy = true;
+      const scope = this.orderAccessScope;
       const signature = this.$route.query.signature;
       const guest_code = !this.USER()
         ? StorefrontLocalStorages.GetShopHistoryGuestCodeOfOrder(basket_id)
@@ -218,6 +261,7 @@ export default {
           },
         )
         .then(({ data }) => {
+          if (scope !== this.orderAccessScope) return;
           if (!data.error) {
             this.basket = data.basket;
 
@@ -232,10 +276,11 @@ export default {
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (scope === this.orderAccessScope)
+            NotificationService.showLaravelError(error);
         })
         .finally(() => {
-          this.busy = false;
+          if (scope === this.orderAccessScope) this.busy = false;
         });
     },
   },

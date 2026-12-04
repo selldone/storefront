@@ -780,11 +780,23 @@
                   />
 
                   <s-shop-billing-address-form
+                    :key="basket.id"
                     v-model="billing"
                     :dark="!light_checkout"
                     :receiver-info="receiver_info"
+                    :business-vat-available="!!bill?.business_tax"
+                    :business-vat-result="checkout_config_busy || config_save_error ? null : bill?.business_tax"
+                    :business-vat-checking="checkout_config_busy"
+                    :saved-billing="basket.billing"
                     @change="setBasketConfig"
                   ></s-shop-billing-address-form>
+                  <div v-if="config_save_error && business_vat_unsaved" class="mt-3 text-start" role="alert">
+                    <v-icon class="me-1" size="18" aria-hidden="true">info_outline</v-icon>
+                    {{ $t('basket_page.business_vat.save_failed') }}
+                    <v-btn class="ms-1" variant="text" @click="setBasketConfig">
+                      {{ $t('basket_page.business_vat.retry_save') }}
+                    </v-btn>
+                  </div>
                 </div>
 
                 <!-- ============== Custom Checkout Form ============== -->
@@ -843,7 +855,7 @@
                       color="#16a085"
                       variant="elevated"
                       rounded
-                      :disabled="enter_guest_email_error"
+                      :disabled="enter_guest_email_error || checkout_config_busy || business_vat_unsaved"
                       @click.stop="goToPaymentBasket(null)"
                     >
                       <span
@@ -898,7 +910,7 @@
                       color="#16a085"
                       variant="elevated"
                       rounded
-                      :disabled="enter_guest_email_error"
+                      :disabled="enter_guest_email_error || checkout_config_busy || business_vat_unsaved"
                       @click.stop="submitServiceOrder()"
                     >
                       <v-icon class="me-2"> check_circle</v-icon>
@@ -1115,6 +1127,10 @@ export default {
     billing: null,
 
     busy_save: false,
+    pending_config_save: false,
+    config_save_error: false,
+    config_version: 0,
+    setBasketConfigThrottle: null as ReturnType<typeof throttle<() => void>> | null,
 
     guest_email: null,
 
@@ -1188,10 +1204,23 @@ export default {
     },
 
     bill() {
-      return this.basket ? (this.basket.bill as Basket.ICalculatedBill) : null;
+      return this.basket
+        ? (this.basket.bill as Basket.ICalculatedBill & { business_tax?: { status: string; reverse_charge: boolean } | null })
+        : null;
     },
     can_pay() {
       return this.bill?.can_pay; // IMPORTANT! If for any reason user can not pay this order then it should be false!
+    },
+    checkout_config_busy() {
+      return this.busy_save || this.pending_config_save;
+    },
+    business_vat_unsaved() {
+      const saved = this.basket?.billing;
+      if (!this.bill?.business_tax || !(this.billing?.verify_eu_vat || saved?.verify_eu_vat)) return false;
+
+      return ["custom", "business", "country", "tax_id", "name", "address", "city", "postal", "verify_eu_vat"].some(
+        (key) => (this.billing?.[key] ?? null) !== (saved?.[key] ?? null),
+      );
     },
 
     isPhysical() {
@@ -1501,7 +1530,13 @@ export default {
         this.$router.replace({ params: { type: type } });
     },
     "$route.params"(params) {
+      const { busy_save, setBasketConfigThrottle } = this;
+      const version = this.config_version + 1;
+      setBasketConfigThrottle?.cancel();
       this.resetToDefault(); // 🞇 Reset to default
+      this.busy_save = busy_save;
+      this.setBasketConfigThrottle = setBasketConfigThrottle;
+      this.config_version = version;
       this.type = params.type;
     },
 
@@ -1519,6 +1554,7 @@ export default {
    */
   created() {
     //  console.log("Debug basket",'Create basket page.')
+    this.setBasketConfigThrottle = throttle(this.saveBasketConfig, 3000);
     this.center = this.$store.getters.getInitialLocation;
 
     this.type = this.$route.params.type;
@@ -1553,6 +1589,11 @@ export default {
       } catch (e) {
         console.error(e);
       }
+  },
+  beforeUnmount() {
+    this.setBasketConfigThrottle?.cancel();
+    this.pending_config_save = false;
+    this.config_version++;
   },
 
   /**
@@ -1628,10 +1669,15 @@ export default {
       // console.log("watch ===> basket : fetchBill");
 
       this.busy_bill = true;
+      const configVersion = this.config_version;
+      const basketId = this.basket.id;
+      const shopName = this.$shop.name;
+      const current = () => configVersion === this.config_version && basketId === this.basket?.id && shopName === this.$shop.name;
 
       axios
-        .get(window.XAPI.GET_BASKET_BILL(this.$shop.name, this.type))
+        .get(window.XAPI.GET_BASKET_BILL(shopName, this.type))
         .then(({ data }) => {
+          if (!current() || this.checkout_config_busy) return;
           if (!data.error) {
             this.setBasketBill(this.basket, data.bill);
           } else {
@@ -1639,77 +1685,65 @@ export default {
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (current()) NotificationService.showLaravelError(error);
         })
         .finally(() => {
-          this.busy_bill = false;
+          if (basketId === this.basket?.id && shopName === this.$shop.name) this.busy_bill = false;
         });
     },
     //---------------------------- Update customer info set --------------------
 
     setBasketConfig() {
-      this.PENDING_UPDATE = true;
-      this.setBasketConfigThrottle();
+      this.config_version++;
+      this.pending_config_save = true;
+      this.setBasketConfigThrottle?.();
     },
-    setBasketConfigThrottle: throttle(
-      function setBasketConfig() {
-        this.PENDING_UPDATE = false;
 
-        this.busy_save = true;
-        //console.log("🧨 setBasketConfig");
+    async saveBasketConfig() {
+      if (this.busy_save || !this.pending_config_save || !this.basket) return;
 
-        axios
-          .put(
-            window.XAPI.PUT_SET_BASKET_CONFIG(this.$shop.name, this.basket.id),
-            {
-              // currency:this.GetUserSelectedCurrency().code, // Not important! currency set in change currency api call! Guest + User
-              receiver_info: this.receiver_info,
-              delivery_info: this.delivery_info,
-              billing: this.billing,
-              form: this.form,
-              guest_email: this.guest_email,
-            },
-          )
-          .then(({ data }) => {
-            if (!data.error) {
-              if (this.PENDING_UPDATE) {
-                console.log(
-                  "⏳ Not update local basket because of pending update!",
-                );
-                return; // Update only on last function call to prevent jump back basket changes!
-              }
-              console.log("✅ Local cart updated.");
+      this.pending_config_save = false;
+      this.config_save_error = false;
+      this.busy_save = true;
+      const version = this.config_version;
+      const basketId = this.basket.id;
+      const shopName = this.$shop.name;
+      const current = () => version === this.config_version && basketId === this.basket?.id && shopName === this.$shop.name;
 
-              // ➔ Update tax in basket (Only these items changed!)
-              this.setBasketBill(this.basket, data.bill);
+      try {
+        const { data } = await axios.put(
+          window.XAPI.PUT_SET_BASKET_CONFIG(shopName, basketId),
+          {
+            receiver_info: this.receiver_info,
+            delivery_info: this.delivery_info,
+            billing: this.billing,
+            form: this.form,
+            guest_email: this.guest_email,
+          },
+        );
+        if (!current()) return;
 
-              // ➔ Update user delivery info:
-              this.basket.receiver_info = data.receiver_info;
-              this.basket.delivery_info = data.delivery_info;
-              this.basket.billing = this.isObject(data.billing)
-                ? data.billing
-                : {}; // Solve return array!
+        if (data.error) {
+          this.config_save_error = true;
+          NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
 
-              this.basket.form = data.form;
-
-              this.basket.guest_email=data.guest_email
-            } else {
-              NotificationService.showErrorAlert(null, data.error_msg);
-            }
-          })
-          .catch((error) => {
-            NotificationService.showLaravelError(error);
-          })
-          .finally(() => {
-            this.busy_save = false;
-          });
-      },
-      3000,
-      {
-        leading: true, // Call immediately on the first call
-        trailing: true, // Optional: Set to false if you don't want it called after the wait period
-      },
-    ),
+        this.basket.receiver_info = data.receiver_info;
+        this.basket.delivery_info = data.delivery_info;
+        this.basket.billing = this.isObject(data.billing) ? data.billing : {};
+        this.basket.form = data.form;
+        this.basket.guest_email = data.guest_email;
+        this.setBasketBill(this.basket, data.bill);
+      } catch (error) {
+        if (!current()) return;
+        this.config_save_error = true;
+        NotificationService.showLaravelError(error);
+      } finally {
+        this.busy_save = false;
+        if (this.pending_config_save) this.setBasketConfigThrottle?.();
+      }
+    },
 
     getCount(type) {
       let basket = this.getBasket(type);
@@ -1744,6 +1778,7 @@ export default {
     //―――――――――――――――――――――― Final Step > Go to payment (Physical, Virtual, File) ――――――――――――――――――――
 
     goToPaymentBasket(gateway) {
+      if (this.checkout_config_busy || this.business_vat_unsaved) return;
       //―――――― 🎗️ Subscription ――――――
       // The payment process for subscription is different! We send permitted gateways from the backend.
       if (this.isSubscription) {
@@ -1810,6 +1845,7 @@ export default {
     //―――――――――――――――――――――― Final Step > Submit service order (No payment here) (Service) ――――――――――――――――――――
 
     submitServiceOrder() {
+      if (this.checkout_config_busy || this.business_vat_unsaved) return;
       this.busy_submit = true;
 
       axios
@@ -1909,7 +1945,7 @@ export default {
     display: block;
     border-bottom: thick double var(--spacer-border-color); /* Variable border color */
     width: 80%;
-    margin: 0 auto;
+    margin-inline: auto;
     position: relative;
 
     &::before {

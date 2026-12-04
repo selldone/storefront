@@ -759,6 +759,7 @@ const StorefrontMixin = defineComponent({
       preferences: BasketItem.IPreferences | null = null,
       vendor_product: VendorProduct | null = null, // 🟣 Marketplace 🟣
       subscription_price: SubscriptionPrice | null = null, // 🎗️ Subscription
+      basket_item_id?: number,
     ) {
       const product_id = product.id;
       const variant_id = variant ? variant.id : null;
@@ -773,6 +774,7 @@ const StorefrontMixin = defineComponent({
         .addItem(product_id, variant_id, count, {
           preferences: preferences,
           vendor_product_id: vendor_product_id, // 🟣 Marketplace 🟣
+          basket_item_id,
           price_id: subscription_price_id, // 🎗️ Subscription
         })
 
@@ -801,10 +803,11 @@ const StorefrontMixin = defineComponent({
       variant_id: number | null,
       callbackError: (message: string) => void,
       callbackSuccess: (basket: Basket) => void,
+      basket_item_id?: number,
     ) {
       // ▀▀▀▀▀▀▀▀▀ 🥵 User & 🥶 Guest ▀▀▀▀▀▀▀▀▀
       window.$storefront.basket
-        .deleteItem(product_id, variant_id)
+        .deleteItem(product_id, variant_id, { basket_item_id })
 
         .then(({ basket, bill }) => {
           this.setBasket(basket);
