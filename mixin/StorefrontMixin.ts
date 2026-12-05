@@ -388,8 +388,13 @@ const StorefrontMixin = defineComponent({
     },
 
     Logout(callback: (state: string) => void | null) {
-      window.$storefront.auth
+      return window.$storefront.auth
         .logout()
+        .catch((e) => {
+          // This shop has no session to revoke if its bearer expired or belongs to another shop.
+          if (e?.response?.status === 401 || (e?.error === true && e.code === 11000)) return;
+          throw e;
+        })
         .then(() => {
           this.LogoutProcess();
           if (callback) callback("success");
@@ -397,8 +402,7 @@ const StorefrontMixin = defineComponent({
         .catch((e) => {
           NotificationService.showLaravelError(e);
           if (callback) callback("failed");
-        })
-        .finally(() => {});
+        });
     },
 
     LogoutProcess() {
@@ -412,7 +416,9 @@ const StorefrontMixin = defineComponent({
       // 🞧 Header: Authorization
       delete window.axios.defaults.headers.common["Authorization"];
 
+      window.$storefront.user.setCurrentUser(null);
       this.$store.commit("setAuthUser", null);
+      NativeInterfaceUser(null);
       this.$store.commit("setPendingTransactions", []);
 
       this.$store.commit("setBasketPhysical", null);

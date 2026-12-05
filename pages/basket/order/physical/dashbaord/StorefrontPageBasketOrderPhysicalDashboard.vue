@@ -99,6 +99,27 @@
         :basket="basket"
       ></s-shop-customer-delivery-info-widget>
 
+      <section
+        v-for="parcel in otherParcels"
+        :key="parcel.item_ids[0]"
+        class="widget shadow my-3 mx-0 mx-md-3 text-start"
+      >
+        <h3>{{ $t("global.commons.package") }} {{ parcel.number }}</h3>
+        <p v-if="parcel.method">{{ parcel.method }}</p>
+        <s-order-parcel-summary
+          :items="parcel.items"
+          :cost="parcel.cost"
+          :currency="parcel.currency || basket.currency"
+          :show-item-status="parcel.source === 'vendor'"
+          :delivery-info="parcel.selection"
+          :eta="parcel.eta"
+        />
+        <p v-if="parcel.address" class="mt-2 mb-0">
+          <strong>{{ $t(parcel.isPickup ? "global.commons.pickup" : "global.commons.shipping_address") }}</strong>
+          <span class="d-block">{{ parcel.address }}</span>
+        </p>
+      </section>
+
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <s-shop-basket-items-list
         v-if="basket"
@@ -119,6 +140,8 @@ import SOrderDeliveryState from "@selldone/components-vue/storefront/order/deliv
 import SOrderBasketReturn from "@selldone/components-vue/storefront/order/basket/return/SOrderBasketReturn.vue";
 import SShopCustomerOrderPaymentWidget from "@selldone/components-vue/storefront/order/payment/SShopCustomerOrderPaymentWidget.vue";
 import SShopCustomerDeliveryInfoWidget from "@selldone/components-vue/storefront/order/delivery/SShopCustomerDeliveryInfoWidget.vue";
+import SOrderParcelSummary from "@selldone/components-vue/storefront/order/shipping/SOrderParcelSummary.vue";
+import { MapHelper } from "@selldone/core-js/helper/map/MapHelper";
 
 import SShopShareOrderButton from "@selldone/components-vue/storefront/order/share-order/SShopShareOrderButton.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
@@ -133,6 +156,7 @@ export default {
     SOrderChatWidget,
     SShopShareOrderButton,
     SShopCustomerDeliveryInfoWidget,
+    SOrderParcelSummary,
     SShopCustomerOrderPaymentWidget,
     SOrderBasketReturn,
     SOrderDeliveryState,
@@ -155,6 +179,33 @@ export default {
     };
   },
   computed: {
+    otherParcels() {
+      const delivery = this.basket?.delivery_info;
+      const parcels = delivery?.parcels;
+      if (!Array.isArray(parcels)) return [];
+      return parcels.flatMap((parcel, index) => {
+        if (!Array.isArray(parcel?.item_ids)) return [];
+        let selection;
+        if (parcel.source === "vendor") {
+          // A historical direct shipment can outlive the shop's direct-shipping mode.
+          if (this.basket.vendor_orders?.some(order => order.vendor_id === parcel.vendor_id)) return [];
+          selection = Array.isArray(delivery.vendor_shippings)
+            ? delivery.vendor_shippings.find(choice => choice?.vendor_id === parcel.vendor_id)
+            : null;
+        } else if (!["connect", "wholesale"].includes(parcel.source)) {
+          return [];
+        }
+        const isPickup = !!parcel.pickup || selection?.type === "Pickup";
+        return [{
+          ...parcel,
+          number: index + 1,
+          items: (this.basket.items || []).filter(item => parcel.item_ids.includes(item.id)),
+          selection,
+          isPickup,
+          address: MapHelper.GenerateFullAddressFromMapInfo(isPickup ? parcel.pickup : this.basket.receiver_info),
+        }];
+      });
+    },
     shop() {
       return this.getShop();
     },
