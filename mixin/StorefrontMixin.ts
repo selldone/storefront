@@ -760,6 +760,7 @@ const StorefrontMixin = defineComponent({
       vendor_product: VendorProduct | null = null, // 🟣 Marketplace 🟣
       subscription_price: SubscriptionPrice | null = null, // 🎗️ Subscription
       basket_item_id?: number,
+      add_quantity?: boolean,
     ) {
       const product_id = product.id;
       const variant_id = variant ? variant.id : null;
@@ -775,6 +776,7 @@ const StorefrontMixin = defineComponent({
           preferences: preferences,
           vendor_product_id: vendor_product_id, // 🟣 Marketplace 🟣
           basket_item_id,
+          add_quantity,
           price_id: subscription_price_id, // 🎗️ Subscription
         })
 
@@ -782,7 +784,7 @@ const StorefrontMixin = defineComponent({
           if (basket) {
             this.setBasket(basket);
             this.setBasketBill(basket, bill);
-            if (callbackSuccess) callbackSuccess(basket);
+            if (callbackSuccess && (!error || !add_quantity)) callbackSuccess(basket);
           }
 
           // There is an error in adding item to basket, but the correct basket with bill returned from backend.
