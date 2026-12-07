@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LocationQueryValue } from "vue-router";
+import SOrderDialog from "@selldone/components-vue/storefront/order/card/SOrderDialog.vue";
 import { DateConverter } from "@selldone/core-js/helper/date/DateConverter";
 
 type CreditNote = {
@@ -36,6 +37,14 @@ const preview = ref<{
   url: string;
   trigger: HTMLElement | null;
 } | null>(null);
+// The title outlives the preview while the dialog closes.
+const previewTitle = computed(() =>
+  preview.value
+    ? t("order_page.credit_notes.preview_named", {
+        number: preview.value.note.number,
+      })
+    : "",
+);
 let requests = new AbortController();
 
 watch(
@@ -185,7 +194,7 @@ function formatDate(date: string) {
     :aria-busy="busy"
   >
     <v-progress-linear v-if="busy" indeterminate absolute :height="2" />
-    <h2 class="order-credit-notes__title text-h6 font-weight-bold">
+    <h2 class="order-credit-notes__title">
       <v-icon size="20" aria-hidden="true">request_quote</v-icon>
       {{ t("order_page.credit_notes.title") }}
     </h2>
@@ -270,66 +279,57 @@ function formatDate(date: string) {
       <p>{{ t("order_page.credit_notes.pdf_unavailable") }}</p>
     </div>
 
-    <v-dialog
+    <s-order-dialog
       :model-value="!!preview"
+      :title="previewTitle"
+      icon="receipt_long"
       max-width="960"
-      :aria-label="
-        t('order_page.credit_notes.preview_named', {
-          number: preview?.note.number,
-        })
-      "
       @update:model-value="(value) => !value && closePreview()"
     >
-      <v-card v-if="preview" class="text-start">
-        <v-card-title class="order-credit-notes__dialog-title">
-          {{
-            t("order_page.credit_notes.preview_named", {
-              number: preview.note.number,
-            })
-          }}
-        </v-card-title>
-        <v-card-text>
-          <iframe
-            :src="preview.url"
-            :title="
-              t('order_page.credit_notes.preview_named', {
-                number: preview.note.number,
-              })
-            "
-            referrerpolicy="no-referrer"
-            class="order-credit-notes__pdf"
-          />
-          <p v-if="pdfError" role="alert" class="mt-2">
-            {{ t("order_page.credit_notes.pdf_unavailable") }}
-          </p>
-        </v-card-text>
-        <v-card-actions class="flex-wrap ga-2">
-          <v-spacer />
-          <v-btn variant="text" min-height="44" @click="closePreview()">
-            {{ t("global.actions.close") }}
-          </v-btn>
-          <v-btn
-            variant="outlined"
-            min-height="44"
-            :loading="!!action"
-            :disabled="!!action"
-            @click="openPdf(preview.note, true)"
-          >
-            {{ t("order_page.credit_notes.download") }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+      <template v-if="preview">
+        <iframe
+          :src="preview.url"
+          :title="previewTitle"
+          referrerpolicy="no-referrer"
+          class="order-credit-notes__pdf"
+        />
+        <p v-if="pdfError" role="alert" class="s-order-muted mt-2">
+          {{ t("order_page.credit_notes.pdf_unavailable") }}
+        </p>
+      </template>
+      <template v-if="preview" #actions>
+        <v-btn class="s-order-btn" variant="text" @click="closePreview()">
+          {{ t("global.actions.close") }}
+        </v-btn>
+        <v-btn
+          class="s-order-btn"
+          variant="outlined"
+          :loading="!!action"
+          :disabled="!!action"
+          @click="openPdf(preview.note, true)"
+        >
+          {{ t("order_page.credit_notes.download") }}
+        </v-btn>
+      </template>
+    </s-order-dialog>
   </section>
 </template>
 
 <style lang="scss" scoped>
 .order-credit-notes {
   position: relative;
-  margin: 16px;
-  border: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 20px;
   background-color: rgb(var(--v-theme-surface));
+  font-size: 14px;
+  line-height: 22px;
+
+  &__title {
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 600;
+  }
 
   &__title,
   &__notice {
@@ -353,7 +353,7 @@ function formatDate(date: string) {
 
   &__row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     padding: 12px 16px;
@@ -376,28 +376,15 @@ function formatDate(date: string) {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    grid-column: 1 / -1;
   }
 
   &__pdf {
     display: block;
     width: 100%;
     height: min(65dvh, 760px);
-    border: 0;
-  }
-
-  &__dialog-title {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  @media (max-width: 600px) {
-    &__row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-    }
-
-    &__actions {
-      grid-column: 1 / -1;
-    }
+    border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+    border-radius: 14px;
   }
 }
 </style>

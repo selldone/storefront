@@ -103,28 +103,49 @@ export default {
     };
   },
 
-  computed: {},
+  computed: {
+    orderAccessScope() {
+      return JSON.stringify([
+        this.$shop?.name,
+        this.USER()?.id,
+        this.$route.params.basket_id,
+        this.$route.query.signature,
+        this.$route.query.timestamp,
+      ]);
+    },
+  },
 
-  watch: {},
+  watch: {
+    orderAccessScope: "loadOrder",
+  },
   created() {
-    this.setPageTitle(`Order POS-` + this.$route.params.basket_id);
-    this.fetchOrderInfo();
+    this.loadOrder();
   },
   mounted() {
-    EventBus.$on("on-payment-completed", ({ order_type, order_id }) => {
-      console.log("on-payment-completed", order_type, order_id);
-      if (this.basket && this.basket.id === order_id) this.fetchOrderInfo();
-    });
+    EventBus.$on("on-payment-completed", this.onPaymentCompleted);
   },
   beforeUnmount() {
-    EventBus.$off("on-payment-completed");
+    EventBus.$off("on-payment-completed", this.onPaymentCompleted);
   },
 
   methods: {
+    loadOrder() {
+      this.basket = null;
+      this.busy = false;
+      if (this.$route.params.basket_id) {
+        this.setPageTitle("Order POS-" + this.$route.params.basket_id);
+      }
+      this.fetchOrderInfo();
+    },
+    onPaymentCompleted({ order_id }) {
+      if (this.basket && this.basket.id === order_id) this.fetchOrderInfo();
+    },
     fetchOrderInfo() {
-      const shop_name = this.$shop.name;
+      const shop_name = this.$shop?.name;
       const basket_id = this.$route.params.basket_id;
+      if (!shop_name || !basket_id) return;
 
+      const scope = this.orderAccessScope;
       this.busy = true;
       axios
         .get(window.XAPI.GET_ORDER_POS_BASKET_INFO(shop_name, basket_id), {
@@ -147,6 +168,7 @@ export default {
           },
         })
         .then(({ data }) => {
+          if (scope !== this.orderAccessScope) return;
           if (!data.error) {
             this.basket = data.basket;
 
@@ -157,10 +179,12 @@ export default {
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (scope === this.orderAccessScope) {
+            NotificationService.showLaravelError(error);
+          }
         })
         .finally(() => {
-          this.busy = false;
+          if (scope === this.orderAccessScope) this.busy = false;
         });
     },
   },

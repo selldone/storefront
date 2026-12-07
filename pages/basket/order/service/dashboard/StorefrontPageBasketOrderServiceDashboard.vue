@@ -14,105 +14,41 @@
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div>
-    <v-toolbar color="transparent" flat class="text-start">
-      <v-toolbar-title class="body-title">
-        <router-link
-          :to="{ name: window.$storefront.routes.HISTORY_ORDERS_SERVICE }"
-          class="text-uppercase"
-        >
-          <img :src="orderType.image" class="me-1" height="20" width="20" />
-          {{ $t("global.commons.orders_list") }}
-        </router-link>
+    <s-shop-customer-delivery-info-widget
+      v-if="basket"
+      :basket="basket"
+    ></s-shop-customer-delivery-info-widget>
 
-        <!-- 🎗️ Created by a subscription basket -->
-        <span
-          v-if="basket.subscription_id"
-          title="This order created by a subscription."
-        >
-          <span class="mx-1 text-muted">/</span>
-          <img :src="ProductType.SUBSCRIPTION.image" height="20" width="20" />
-          <router-link
-            :to="{
-              name: 'MySubscriptionOrderInfoPage',
-              params: { basket_id: basket.subscription_id },
-            }"
-          >
-            SN-{{ basket.subscription_id }}
-          </router-link>
-        </span>
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <s-shop-basket-items-list
+      v-if="basket"
+      :basket="basket"
+      :items="basket.items"
+    />
 
-        <span class="mx-1 text-muted">/</span>
-        <b> {{ getBasketOrderCode(basket) }}</b>
-      </v-toolbar-title>
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Service > Tasks ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <s-shop-service-tasks :basket="basket" :items="basket.items">
+    </s-shop-service-tasks>
 
-      <v-spacer></v-spacer>
-      <!-- Share order - Secure link generator -->
-      <s-shop-share-order-button
-        :basket="basket"
-        class="me-5"
-      ></s-shop-share-order-button>
-    </v-toolbar>
-    <v-container class="px-0">
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Status ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <s-order-delivery-state v-if="basket" :basket="basket" />
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Chat ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-
-      <s-order-chat-widget :basket="basket"></s-order-chat-widget>
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Payment ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-
-      <s-shop-customer-order-payment-widget
-        v-if="basket"
-        :order="basket"
-        @request:refresh="$emit('request:refresh')"
-      ></s-shop-customer-order-payment-widget>
-
-      <s-shop-customer-delivery-info-widget
-        v-if="basket"
-        :basket="basket"
-      ></s-shop-customer-delivery-info-widget>
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <s-shop-basket-items-list
-        v-if="basket"
-        :basket="basket"
-        :items="basket.items"
-      />
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Service > Tasks ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <s-shop-service-tasks :basket="basket" :items="basket.items">
-      </s-shop-service-tasks>
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-
-      <s-order-basket-return v-if="basket" :basket="basket" class="mt-4" />
-    </v-container>
+    <s-order-return-requests v-if="basket" :basket="basket" />
   </div>
 </template>
 
 <script lang="ts">
 import SShopBasketItemsList from "@selldone/components-vue/storefront/order/basket/SShopBasketItemsList.vue";
-import SOrderDeliveryState from "@selldone/components-vue/storefront/order/delivery-state/SOrderDeliveryState.vue";
-import SOrderBasketReturn from "@selldone/components-vue/storefront/order/basket/return/SOrderBasketReturn.vue";
-import SShopCustomerOrderPaymentWidget from "@selldone/components-vue/storefront/order/payment/SShopCustomerOrderPaymentWidget.vue";
+import SOrderReturnRequests from "@selldone/components-vue/storefront/order/return/SOrderReturnRequests.vue";
 import SShopCustomerDeliveryInfoWidget from "@selldone/components-vue/storefront/order/delivery/SShopCustomerDeliveryInfoWidget.vue";
 import SShopServiceTasks from "@selldone/components-vue/storefront/product/service/SShopServiceTasks.vue";
-import SShopShareOrderButton from "@selldone/components-vue/storefront/order/share-order/SShopShareOrderButton.vue";
-import { ProductType } from "@selldone/core-js/enums/product/ProductType";
-import SOrderChatWidget from "@selldone/components-vue/storefront/order/chat/widget/SOrderChatWidget.vue";
 
 export default {
   name: "StorefrontPageBasketOrderServiceDashboard",
   components: {
-    SOrderChatWidget,
-    SShopShareOrderButton,
     SShopServiceTasks,
 
     SShopCustomerDeliveryInfoWidget,
-    SShopCustomerOrderPaymentWidget,
-    SOrderBasketReturn,
-    SOrderDeliveryState,
+    SOrderReturnRequests,
     SShopBasketItemsList,
   },
 
@@ -122,21 +58,6 @@ export default {
       require: true,
     },
   },
-
-  data: function () {
-    return {
-      ProductType: ProductType,
-
-      orderType: ProductType.SERVICE,
-    };
-  },
-  computed: {
-    shop() {
-      return this.getShop();
-    },
-  },
-  created() {},
-  methods: {},
 };
 </script>
 

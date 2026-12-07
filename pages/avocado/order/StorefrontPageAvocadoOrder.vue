@@ -94,24 +94,42 @@ export default {
     };
   },
 
-  computed: {},
+  computed: {
+    orderAccessScope() {
+      return JSON.stringify([
+        this.$shop?.name,
+        this.USER()?.id,
+        this.$route.params.basket_id,
+      ]);
+    },
+  },
 
-  watch: {},
+  watch: {
+    orderAccessScope: "loadOrder",
+  },
   created() {
-    this.setPageTitle(`Order AVO-` + this.$route.params.basket_id);
-    this.fetchOrderInfo();
+    this.loadOrder();
   },
   methods: {
+    loadOrder() {
+      this.basket = null;
+      this.busy = false;
+      if (this.$route.params.basket_id) {
+        this.setPageTitle("Order AVO-" + this.$route.params.basket_id);
+      }
+      this.fetchOrderInfo();
+    },
     fetchOrderInfo() {
+      const shop_name = this.$shop?.name;
+      const basket_id = this.$route.params.basket_id;
+      if (!shop_name || !basket_id) return;
+
+      const scope = this.orderAccessScope;
       this.busy = true;
       axios
-        .get(
-          window.XAPI.GET_ORDER_AVOCADO_BASKET_INFO(
-            this.$shop.name,
-            this.$route.params.basket_id,
-          ),
-        )
+        .get(window.XAPI.GET_ORDER_AVOCADO_BASKET_INFO(shop_name, basket_id))
         .then(({ data }) => {
+          if (scope !== this.orderAccessScope) return;
           if (!data.error) {
             this.basket = data.basket;
 
@@ -122,10 +140,12 @@ export default {
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (scope === this.orderAccessScope) {
+            NotificationService.showLaravelError(error);
+          }
         })
         .finally(() => {
-          this.busy = false;
+          if (scope === this.orderAccessScope) this.busy = false;
         });
     },
   },

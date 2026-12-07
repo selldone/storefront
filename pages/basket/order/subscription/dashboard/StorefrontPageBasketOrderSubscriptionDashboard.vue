@@ -14,74 +14,37 @@
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div>
-    <v-toolbar color="transparent" flat class="text-start">
-      <v-toolbar-title class="body-title">
-        <router-link
-          :to="{ name: window.$storefront.routes.HISTORY_ORDERS_SUBSCRIPTION }"
-          class="text-uppercase"
-        >
-          <img :src="orderType.image" class="me-1" height="20" width="20" />
-          {{ $t("global.commons.orders_list") }}
-        </router-link>
-        <span class="mx-1 text-muted">/</span>
-        <b> {{ getBasketOrderCode(basket) }}</b>
-      </v-toolbar-title>
-    </v-toolbar>
-    <v-container class="px-0">
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Status ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <s-order-delivery-state v-if="basket" :basket="basket" />
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Delivery ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Chat ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <s-shop-customer-delivery-info-widget
+      v-if="basket"
+      :basket="basket"
+    ></s-shop-customer-delivery-info-widget>
 
-      <s-order-chat-widget :basket="basket"></s-order-chat-widget>
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <s-shop-basket-items-list
+      v-if="basket"
+      :basket="basket"
+      :items="basket.items"
+    />
 
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Payment ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
-      <s-shop-customer-order-payment-widget
-        v-if="basket"
-        :order="basket"
-        @request:refresh="$emit('request:refresh')"
-      ></s-shop-customer-order-payment-widget>
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Delivery ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-
-      <s-shop-customer-delivery-info-widget
-        v-if="basket"
-        :basket="basket"
-      ></s-shop-customer-delivery-info-widget>
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <s-shop-basket-items-list
-        v-if="basket"
-        :basket="basket"
-        :items="basket.items"
-      />
-
-      <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-
-      <s-order-basket-return v-if="basket" :basket="basket" class="mt-4" />
-    </v-container>
+    <s-order-return-requests v-if="basket" :basket="basket" />
   </div>
 </template>
 
 <script lang="ts">
 import SShopBasketItemsList from "@selldone/components-vue/storefront/order/basket/SShopBasketItemsList.vue";
-import SOrderDeliveryState from "@selldone/components-vue/storefront/order/delivery-state/SOrderDeliveryState.vue";
-import SOrderBasketReturn from "@selldone/components-vue/storefront/order/basket/return/SOrderBasketReturn.vue";
-import SShopCustomerOrderPaymentWidget from "@selldone/components-vue/storefront/order/payment/SShopCustomerOrderPaymentWidget.vue";
+import SOrderReturnRequests from "@selldone/components-vue/storefront/order/return/SOrderReturnRequests.vue";
 import SShopCustomerDeliveryInfoWidget from "@selldone/components-vue/storefront/order/delivery/SShopCustomerDeliveryInfoWidget.vue";
-import { ProductType } from "@selldone/core-js/enums/product/ProductType";
-import SOrderChatWidget from "@selldone/components-vue/storefront/order/chat/widget/SOrderChatWidget.vue";
 
 export default {
   name: "StorefrontPageBasketOrderSubscriptionDashboard",
   components: {
-    SOrderChatWidget,
 
     SShopCustomerDeliveryInfoWidget,
-    SShopCustomerOrderPaymentWidget,
-    SOrderBasketReturn,
-    SOrderDeliveryState,
+    SOrderReturnRequests,
     SShopBasketItemsList,
   },
 
@@ -91,20 +54,6 @@ export default {
       require: true,
     },
   },
-
-  data: function () {
-    return {
-      orderType: ProductType.SUBSCRIPTION,
-    };
-  },
-  computed: {
-    shop() {
-      return this.getShop();
-    },
-
-  },
-  created() {},
-  methods: {},
 };
 </script>
 

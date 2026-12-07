@@ -12,7 +12,7 @@ import Dashboard from "./physical/dashbaord/StorefrontPageBasketOrderPhysicalDas
 
 const blank = vi.hoisted(() => ({ default: { render: () => null } }));
 vi.mock("@selldone/components-vue/storefront/order/delivery-state/SOrderDeliveryState.vue", () => blank);
-vi.mock("@selldone/components-vue/storefront/order/basket/return/SOrderBasketReturn.vue", () => blank);
+vi.mock("@selldone/components-vue/storefront/order/return/SOrderReturnRequests.vue", () => blank);
 vi.mock("@selldone/components-vue/storefront/order/chat/widget/SOrderChatWidget.vue", () => blank);
 vi.mock("@selldone/components-vue/storefront/order/basket/SShopBasketItemsList.vue", () => blank);
 vi.mock("@selldone/components-vue/storefront/order/payment/SShopCustomerOrderPaymentWidget.vue", () => blank);
@@ -85,7 +85,7 @@ describe("shipping packages on a customer's physical order", () => {
     };
   }
 
-  async function render(basket: object) {
+  async function render(basket: object, billingSlot?: string) {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal("$storefront", { routes: { HISTORY_ORDERS_PHYSICAL: "orders" } });
     vi.stubGlobal("CUSTOME_TEMPLATE", { color_dark: "#20242b" });
@@ -94,10 +94,14 @@ describe("shipping packages on a customer's physical order", () => {
       GET_SHOP_IMAGE_PATH: () => "/fixture/shop",
     });
     host = document.createElement("div");
+    const root = host.appendChild(document.createElement("div"));
+    // The order page keeps a place for the billing card in its side column.
+    if (billingSlot) host.appendChild(document.createElement("aside")).id = billingSlot;
     document.body.append(host);
     app = createApp({ render: () => h(Dashboard, { basket }) });
     const shop = { name: "sample", options: [], theme: {}, gateways: [] };
     app.provide("$shop", shop);
+    if (billingSlot) app.provide("orderBillingSlot", "#" + billingSlot);
     app.config.globalProperties.getShop = () => shop;
     app.use(createVuetify({ components }));
     app.use(createI18n({ legacy: false, locale: "en", messages: { en: { ...en, global } } }));
@@ -107,9 +111,29 @@ describe("shipping packages on a customer's physical order", () => {
     app.directive("copy", CopyDirective);
     app.component("RouterLink", (_, { slots }) => h("span", slots.default?.()));
     app.component("Flag", { template: "<span />" });
-    app.mount(host);
+    app.mount(root);
     await nextTick();
   }
+
+  it("shows billing details as their own card in the place the order page provides", async () => {
+    await render({
+      id: 21, type: "PHYSICAL", status: "Payed", delivery_state: "OrderConfirm", currency: "USD",
+      delivery_price: 4, receiver_info: { address: destination, location: destinationLocation },
+      delivery_info: { ...post, inbound_delivery: 1 },
+      billing: { custom: true, name: "Sample Buyer", address: "5 Billing Row" },
+      items: [item(7, "Linen towel", 3, null)],
+    }, "billing-slot");
+    const card = host.querySelector("#billing-slot details.s-order-card");
+    expect(card?.textContent).toMatch(/billing details/i);
+    expect(card?.textContent).toContain("Sample Buyer");
+    expect(card?.textContent).toContain("5 Billing Row");
+    const delivery = host.querySelector(".s--shop-customer-delivery-info-widget")!;
+    expect(delivery.textContent).toContain(destination);
+    expect(delivery.textContent).not.toContain("5 Billing Row");
+    // A single package does not repeat the item list of the order.
+    expect(delivery.querySelector("details li")).toBeNull();
+    expect(delivery.textContent).toContain("Friday");
+  });
 
   it.each([
     { title: "shop pickup and vendor delivery", twoVendors: false, historical: false },

@@ -124,7 +124,7 @@
       </v-row>
 
       <!------------ Pending Payments ------------>
-      <div v-if="hyper && isReserved">
+      <div v-if="shop && hyper && isReserved">
         <s-shop-row-customer-pending-payment
           v-for="(transaction_pending, index) in transactions_pending"
           :key="'pp' + index"
@@ -199,8 +199,15 @@ export default {
   }),
 
   computed: {
+    orderAccessScope() {
+      return JSON.stringify([
+        this.$shop?.name,
+        this.USER()?.id,
+        this.$route.params.basket_id,
+      ]);
+    },
     transactions_pending() {
-      return this.hyper.transactions_pending;
+      return this.hyper?.transactions_pending;
     },
 
     sum() {
@@ -218,34 +225,40 @@ export default {
       return this.hyper.items;
     },
     isOpen() {
-      return this.hyper.status === Basket.Status.Open.code;
+      return this.hyper?.status === Basket.Status.Open.code;
     },
     isReserved() {
-      return this.hyper.status === Basket.Status.Reserved.code;
+      return this.hyper?.status === Basket.Status.Reserved.code;
     },
     isPayed() {
-      return this.hyper.status === Basket.Status.Payed.code;
+      return this.hyper?.status === Basket.Status.Payed.code;
     },
     isCanceled() {
-      return this.hyper.status === Basket.Status.Canceled.code;
+      return this.hyper?.status === Basket.Status.Canceled.code;
     },
   },
-  created() {
-    this.fetchHyper();
+  watch: {
+    orderAccessScope: {
+      immediate: true,
+      handler() {
+        this.hyper = null;
+        this.busy = false;
+        this.fetchHyper();
+      },
+    },
   },
-  mounted() {},
-
   methods: {
     fetchHyper() {
+      const shop_name = this.$shop?.name;
+      const basket_id = this.$route.params.basket_id;
+      if (!shop_name || !basket_id) return;
+
+      const scope = this.orderAccessScope;
       this.busy = true;
       axios
-        .get(
-          window.XAPI.GET_CUSTOMER_INFO_FOR_HYPER(
-            this.$shop.name,
-            this.$route.params.basket_id,
-          ),
-        )
+        .get(window.XAPI.GET_CUSTOMER_INFO_FOR_HYPER(shop_name, basket_id))
         .then(({ data }) => {
+          if (scope !== this.orderAccessScope) return;
           if (!data.error) {
             this.hyper = data.hyper;
           } else {
@@ -253,10 +266,12 @@ export default {
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (scope === this.orderAccessScope) {
+            NotificationService.showLaravelError(error);
+          }
         })
         .finally(() => {
-          this.busy = false;
+          if (scope === this.orderAccessScope) this.busy = false;
         });
     },
   },

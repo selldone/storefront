@@ -11,10 +11,11 @@ vi.mock("@selldone/components-vue/plugins/gtag/GtagEcommerce", () => ({
   GtagEcommerce: { MeasuringPurchasesBasket: vi.fn() },
 }));
 vi.mock("@selldone/core-js", () => ({
-  Basket: { Status: { Open: { code: "Open" }, Payed: { code: "Payed" }, COD: { code: "COD" } } },
+  Basket: { Status: { Open: { code: "Open" }, Payed: { code: "Payed" }, COD: { code: "COD" }, Canceled: { code: "Canceled" } } },
+  Order: { RejectReasons: {} },
 }));
 vi.mock("@selldone/core-js/enums/product/ProductType", () => ({
-  ProductType: { FILE: { code: "FILE" } },
+  ProductType: { FILE: { code: "FILE" }, PHYSICAL: { code: "PHYSICAL" }, SUBSCRIPTION: { code: "SUBSCRIPTION" } },
 }));
 vi.mock("@selldone/core-js/utils", () => ({ FileHelper: {} }));
 vi.mock("@selldone/core-js/helper/shop/ShopOptionsHelper", () => ({
@@ -25,7 +26,11 @@ vi.mock("@selldone/components-vue/mixin/route/RouteMixin.ts", () => ({ RouteMixi
 vi.mock("@selldone/components-vue/mixin/template/TemplateMixin.ts", () => ({ default: { data: () => ({ ThemeColorDeepDark: "surface" }) } }));
 vi.mock("@selldone/components-vue/utils/events/EventBus.ts", () => ({ EventBus: { $on: vi.fn(), $off: vi.fn() } }));
 vi.mock("@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue", () => ({ default: { render: () => null } }));
-vi.mock("@selldone/components-vue/storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/ui/count-down/UCountDown.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/storefront/order/payment/SShopCustomerOrderPaymentWidget.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/storefront/order/payment/withdraw/SShopCustomerOrderWithdraw.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/storefront/order/chat/widget/SOrderChatWidget.vue", () => ({ default: { render: () => null } }));
+vi.mock("@selldone/components-vue/storefront/order/share-order/SShopShareOrderButton.vue", () => ({ default: { render: () => null } }));
 
 import OrderPage from "./StorefrontPageBasketOrder.vue";
 import FileList from "@selldone/components-vue/storefront/product/file/SShopProductFilesList.vue";
@@ -182,7 +187,7 @@ describe("FILE order guest download access", () => {
     app.config.globalProperties.USER = () => null;
     app.provide("$shop", { name: "synthetic-shop" });
     app.use(createI18n({ legacy: false, locale: "en", missingWarn: false }));
-    for (const component of ["VCard", "VToolbar", "VSpacer", "UButtonCircle", "RouterView"]) {
+    for (const component of ["VCard", "VIcon", "RouterLink", "RouterView"]) {
       app.component(component, (_, { slots }) => h("div", slots.default?.()));
     }
     app.mount(host);

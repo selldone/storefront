@@ -915,7 +915,9 @@
                 </div>
                 <span v-if="can_pay_cod" class="mx-1 small d-flex align-center"
                   ><CircleCheck class="me-1" :size="15" aria-hidden="true" />
-                  {{ $t("basket_page.can_pay_cod_message") }}</span
+                  {{ $t(bill?.cod_deposit?.amount > 0
+                    ? "global.payment_form.cod_advance.title"
+                    : "basket_page.can_pay_cod_message") }}</span
                 >
 
                 <!-- ******************************************************************************************** -->
@@ -1289,8 +1291,9 @@ export default {
     can_pay_cod() {
       return (
         this.deliverySupportCOD &&
+        this.bill?.cod_deposit?.available !== false &&
         this.$shop.gateways?.some(
-          (gateway) => gateway.currency === this.basket.currency && gateway.cod,
+          (gateway) => gateway.enable && gateway.currency === this.basket.currency && gateway.cod,
         )
       );
     },
