@@ -37,7 +37,7 @@
           };
         }
       "
-      class="bg-transparent"
+      class="bg-transparent s-order-list-table"
       density="compact"
       hide-default-footer
       item-key="id"
@@ -207,7 +207,10 @@
       </template>
 
       <template v-slot:bottom>
-        <v-pagination v-model="page" :length="pageCount" rounded />
+        <div class="s-orders-list__footer">
+          <u-order-page-size v-model="itemsPerPage" :limit="pageSizeLimit" @update:model-value="page = 1" />
+          <v-pagination v-model="page" :length="pageCount" :total-visible="$vuetify.display.xs ? 3 : undefined" rounded />
+        </div>
       </template>
     </v-data-table-server>
 
@@ -238,6 +241,8 @@
 </template>
 
 <script lang="ts">
+import UOrderPageSize from "@selldone/components-vue/ui/table/order-page-size/UOrderPageSize.vue";
+import { readOrderPageSize } from "@selldone/components-vue/ui/table/order-page-size/OrderPageSize";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 import SOrderDeliveryStatusStepper from "@selldone/components-vue/storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue";
@@ -259,6 +264,7 @@ export default {
   mixins: [RouteMixin, DateMixin, OrderMixin],
 
   components: {
+    UOrderPageSize,
     ULoadingEllipsis,
     SOrderChatMessage,
     SOrderReceiverInfoCard,
@@ -295,6 +301,7 @@ export default {
       orders: [],
 
       busy_fetch: false,
+      requestId: 0,
 
       // Pagination:
       page: 1,
@@ -306,6 +313,9 @@ export default {
   },
 
   computed: {
+    pageSizeLimit() {
+      return this.isAvocado ? 50 : 100;
+    },
     pageCount() {
       return Math.ceil(this.totalItems / this.itemsPerPage);
     },
@@ -457,7 +467,16 @@ export default {
       deep: true,
     },
   },
-  created() {},
+  created() {
+    const savedPageSize = readOrderPageSize(this.pageSizeLimit);
+    if (savedPageSize !== this.itemsPerPage) {
+      this.itemsPerPage = savedPageSize;
+      this.page = 1;
+    }
+  },
+  beforeUnmount() {
+    this.requestId++;
+  },
 
   methods: {
     setActivator(node, item) {
@@ -479,6 +498,7 @@ export default {
     },
 
     fetchOrders(page, sortBy, sortDesc = true) {
+      const requestId = ++this.requestId;
       this.busy_fetch = true;
       axios
         .get(
@@ -503,6 +523,7 @@ export default {
           },
         )
         .then(({ data }) => {
+          if (requestId !== this.requestId) return;
           if (!data.error) {
             this.orders = data.orders;
             this.totalItems = data.total;
@@ -511,10 +532,10 @@ export default {
           }
         })
         .catch((e) => {
-          NotificationService.showLaravelError(e);
+          if (requestId === this.requestId) NotificationService.showLaravelError(e);
         })
         .finally(() => {
-          this.busy_fetch = false;
+          if (requestId === this.requestId) this.busy_fetch = false;
         });
     },
 
@@ -551,6 +572,14 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.s-orders-list__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .data-table {
   cursor: pointer;
   font-size: 1.071rem;
