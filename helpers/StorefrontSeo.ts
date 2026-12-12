@@ -193,28 +193,55 @@ export class StorefrontSeo {
   ): void {
     if (!this.canUpdate(navigation)) return;
     const category = data.parent;
-    const name = category?.title || shop.title || "";
-    const description = category?.description || shop.description;
-    const url = this.canonical(shop);
-    const collection = this.webPage("CollectionPage", name, description, url);
-    collection.mainEntity = {
-      "@type": "ItemList",
-      itemListElement: (data.products || [])
-        .filter((product) => product.id && product.title)
-        .map((product, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          name: this.text(product.title),
-          url: this.productUrl(product, shop),
-        })),
-    };
+    const categoryTitle = category?.title?.trim();
+    const shopTitle = shop.title?.trim();
+    const name = categoryTitle || shopTitle || "";
+    // The head renderer parses HTML. Custom fields are plain text, including literal entities.
+    const customTitle = category?.seo_title?.trim().replaceAll("&", "&amp;");
+    const description =
+      category?.seo_description?.trim().replaceAll("&", "&amp;") ||
+      category?.description?.trim() ||
+      shop.description;
+    const categoryFirst =
+      shop.options?.find((option) => option.code === "boost")?.value
+        ?.category_title_first !== false;
+    const parts = categoryFirst
+      ? [categoryTitle, shopTitle]
+      : [shopTitle, categoryTitle];
+    const title = customTitle || [...new Set(parts.filter(Boolean))].join(" | ");
+    const url = category?.name || category?.id
+      ? this.categoryUrl(category, shop)
+      : this.canonical(shop);
+    const collection = this.webPage("CollectionPage", title, description, url);
+    const items: JsonLd[] = [];
+    for (const product of data.products || []) {
+      const label = this.text(product.title);
+      if (!product.id || !label) continue;
+      items.push({
+        "@type": "ListItem",
+        position: items.length + 1,
+        name: label,
+        url: this.productUrl(product, shop),
+      });
+    }
+    if (items.length)
+      collection.mainEntity = { "@type": "ItemList", itemListElement: items };
     const graph = [collection];
-    if (category?.title)
-      this.addBreadcrumb(graph, shop, this.categoryCrumbs(category, shop));
+    if (categoryTitle && (category?.name || category?.id)) {
+      const home = document.head.querySelector<HTMLMetaElement>(
+        'meta[name="custom-home"]',
+      )?.content;
+      this.addBreadcrumb(
+        graph,
+        shop,
+        this.categoryCrumbs(category, shop),
+        home && home !== "shop" ? "/shop" : "/",
+      );
+    }
     this.apply(
       {
-        title: this.shopTitle(shop, category?.title),
-        sharingTitle: name,
+        title,
+        sharingTitle: customTitle || name,
         description,
         images: [category?.icon || shop.icon],
         url,
@@ -583,6 +610,10 @@ export class StorefrontSeo {
       : this.canonical(shop);
   }
 
+  private static categoryUrl(category: Partial<Category>, shop: Partial<Shop>): string {
+    return this.canonical(shop, `/${encodeURIComponent(category.name || String(category.id))}-category`);
+  }
+
   private static httpUrl(
     value: unknown,
     base = window.location.origin,
@@ -674,17 +705,14 @@ export class StorefrontSeo {
     const seen = new Set();
     for (
       let current = category;
-      current && !seen.has(current);
+      current && !seen.has(current.id || current);
       current = current.parent
     ) {
-      seen.add(current);
-      if (current.title && current.name)
+      seen.add(current.id || current);
+      if (current.title && (current.name || current.id))
         crumbs.unshift({
           name: current.title,
-          url: this.canonical(
-            shop,
-            `/${encodeURIComponent(current.name)}-category`,
-          ),
+          url: this.categoryUrl(current, shop),
         });
     }
     return crumbs;
@@ -694,18 +722,20 @@ export class StorefrontSeo {
     graph: JsonLd[],
     shop: Partial<Shop>,
     crumbs: { name: string; url: string }[],
+    rootPath = "/",
   ): void {
     const items = [
-      { name: shop.title || shop.name || "", url: this.canonical(shop, "/") },
+      { name: shop.title?.trim() || shop.name || "", url: this.canonical(shop, rootPath) },
       ...crumbs,
-    ].filter((item) => item.name && item.url);
+    ].map((item) => ({...item, name: this.text(item.name)}))
+      .filter((item) => item.name && item.url);
     if (items.length < 2) return;
     graph.push({
       "@type": "BreadcrumbList",
       itemListElement: items.map((item, index) => ({
         "@type": "ListItem",
         position: index + 1,
-        name: this.text(item.name),
+        name: item.name,
         item: item.url,
       })),
     });

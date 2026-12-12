@@ -203,6 +203,125 @@ describe("Storefront server SEO preservation", () => {
 });
 
 describe("Storefront dynamic metadata and JSON-LD", () => {
+  it("uses category search copy for the head and the catalog name for breadcrumbs", async () => {
+    await router.push("/");
+    await router.push("/audio-category");
+    const navigation = seo.captureNavigation();
+    const categoryFirst = { ...shop, options: [{ code: "boost", value: { category_title_first: true } }] };
+    const shopFirst = { ...shop, options: [{ code: "boost", value: { category_title_first: false } }] };
+    seo.updateProducts({ parent: category }, shop, navigation);
+    expect(document.title).toBe("Audio category | Test shop");
+    expect(clientNodes().find(node => node["@type"] === "CollectionPage").name).toBe(document.title);
+    seo.updateProducts({ parent: category }, shopFirst, navigation);
+    expect(document.title).toBe("Test shop | Audio category");
+    seo.updateProducts({ parent: category }, categoryFirst, navigation);
+    expect(document.title).toBe("Audio category | Test shop");
+    const parent = { ...category, seo_title: "Studio sound", seo_description: "Compare headphones" };
+    seo.updateProducts({ parent }, shopFirst, navigation);
+    expect(document.title).toBe("Studio sound");
+    expect(meta('meta[property="og:title"]')).toBe("Studio sound");
+    expect(meta('meta[name="twitter:title"]')).toBe("Studio sound");
+    expect(meta('meta[name="description"]')).toBe("Compare headphones");
+    expect(meta('meta[property="og:description"]')).toBe("Compare headphones");
+    expect(meta('meta[name="twitter:description"]')).toBe("Compare headphones");
+    expect(clientNodes().find(node => node["@type"] === "CollectionPage")).toMatchObject({
+      name: "Studio sound", description: "Compare headphones",
+    });
+    expect(clientNodes().find(node => node["@type"] === "BreadcrumbList").itemListElement.at(-1).name).toBe(category.title);
+    const external = { ...category, public_attributes: { seo_title: "External title", seo_description: "External summary" } };
+    seo.updateProducts({ parent: external }, shop, navigation);
+    expect(document.title).toBe("Audio category | Test shop");
+    expect(meta('meta[name="description"]')).toBe(category.description);
+    seo.updateProducts({ parent: { ...parent, seo_description: "   " } }, shop, navigation);
+    expect(document.title).toBe("Studio sound");
+    expect(meta('meta[name="description"]')).toBe(category.description);
+    seo.updateProducts({ parent: { ...parent, seo_title: null, title: "Speakers" } }, categoryFirst, navigation);
+    expect(document.title).toBe("Speakers | Test shop");
+    expect(meta('meta[property="og:title"]')).toBe("Speakers");
+    expect(meta('meta[name="twitter:title"]')).toBe("Speakers");
+    expect(meta('meta[name="description"]')).toBe("Compare headphones");
+    seo.updateProducts({ parent: { ...category, title: shop.title, description: null } }, categoryFirst, navigation);
+    expect(document.title).toBe(shop.title);
+    expect(meta('meta[name="description"]')).toBe(shop.description);
+  });
+
+  it("uses the stored category slug on the primary domain for the head, list and visible breadcrumb trail", async () => {
+    document.head.insertAdjacentHTML("beforeend", '<meta name="custom-home" content="blog">');
+    await router.push("/");
+    await router.push("/5-category?sort=popular#top");
+    const navigation = seo.captureNavigation();
+    const parent = {
+      ...category, name: "صدا", title: "صدا", seo_title: "خرید هدفون", seo_description: "توضیحات",
+      icon: "https://cdn.example.test/audio.png",
+      parent: {id: 4, title: "کالا", name: "goods"},
+    };
+    const url = `https://example.test/${encodeURIComponent(parent.name)}-category`;
+    seo.updateProducts({parent, products: [{id: 3, title: " "}, product]}, shop, navigation);
+    expect(document.title).toBe(parent.seo_title);
+    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(url);
+    expect(meta('meta[property="og:url"]')).toBe(url);
+    expect(meta('meta[property="og:image"]')).toBe(parent.icon);
+    expect(meta('meta[name="twitter:image"]')).toBe(parent.icon);
+    const nodes = clientNodes();
+    expect(nodes.find(node => node["@type"] === "CollectionPage")).toMatchObject({
+      "@id": url + "#webpage", url, name: parent.seo_title, image: [parent.icon], description: parent.seo_description,
+      mainEntity: {"@type": "ItemList", itemListElement: [
+        {"@type": "ListItem", position: 1, name: product.title, url: "https://example.test/product/2-headphones"},
+      ]},
+    });
+    expect(nodes.find(node => node["@type"] === "BreadcrumbList").itemListElement).toEqual([
+      {"@type": "ListItem", position: 1, name: shop.title, item: "https://example.test/shop"},
+      {"@type": "ListItem", position: 2, name: "کالا", item: "https://example.test/goods-category"},
+      {"@type": "ListItem", position: 3, name: "صدا", item: url},
+    ]);
+    seo.updateProducts({parent: {...category, name: "0", seo_title: "0"}, products: []}, shop, navigation);
+    expect(document.title).toBe("0");
+    expect(meta('meta[property="og:url"]')).toBe("https://example.test/0-category");
+    expect(clientNodes().find(node => node["@type"] === "CollectionPage")).not.toHaveProperty("mainEntity");
+    expect(JSON.stringify(clientNodes())).not.toContain("headphones");
+    expect(meta('meta[property="og:image"]')).toBeNull();
+    const literal = {...category, seo_title: 'A &amp; B', seo_description: 'Seeds & "soil" &lt;3'};
+    seo.updateProducts({parent: literal}, shop, navigation);
+    expect(document.title).toBe(literal.seo_title);
+    expect(meta('meta[name="description"]')).toBe(literal.seo_description);
+    expect(clientNodes().find(node => node["@type"] === "CollectionPage")).toMatchObject({
+      name: literal.seo_title, description: literal.seo_description,
+    });
+  });
+
+  it("reuses a cached category only for the requested language", async () => {
+    const {APIAbstract} = await import("@selldone/core-js/server/APIAbstract");
+    const {default: axios} = await import("axios");
+    const adapter = vi.fn(async (config: any) => ({
+      config, status: 200, statusText: "OK", headers: {},
+      data: {parent: config.headers["X-Localization"] === "fr"
+        ? {...category, title: "Casques", description: "Son et musique"}
+        : category},
+    }));
+    const client = axios.create({adapter});
+    class Catalog extends APIAbstract {
+      list() {
+        return this.getNow("/products", {dir: "audio", with_parent: true});
+      }
+    }
+    const catalog = new Catalog({axiosInstance: client});
+    await router.push("/");
+    await router.push("/audio-category");
+    const navigation = seo.captureNavigation();
+    const render = (data: any) => seo.updateProducts(data, shop, navigation);
+    for (const [locale, title, description] of [
+      ["en", "Audio category", "Audio description"],
+      ["fr", "Casques", "Son et musique"],
+      ["en", "Audio category", "Audio description"],
+    ]) {
+      client.defaults.headers.common["X-Localization"] = locale;
+      await catalog.optimize(600).list().cache!(render).then(render);
+      expect(document.title).toBe(`${title} | Test shop`);
+      expect(meta('meta[name="description"]')).toBe(description);
+    }
+    expect(adapter).toHaveBeenCalledTimes(2);
+  });
+
   it("updates title and sharing metadata together while preserving robots and verification", async () => {
     await enterProduct();
     expect(document.title).toContain("Headphones SEO title");

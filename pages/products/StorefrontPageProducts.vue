@@ -92,6 +92,7 @@ export default {
   data: () => ({
     vendor_id: null /*Show only for this vendor! */,
     seoNavigation: StorefrontSeo.captureNavigation(),
+    seoListing: null,
   }),
   /**
    * ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -111,7 +112,13 @@ export default {
    */
   watch: {
     "$route.path"() {
+      this.seoListing = null;
       this.seoNavigation = StorefrontSeo.captureNavigation();
+    },
+    // A translated shop can arrive after the category when switching languages.
+    "$store.getters.getShop"(shop) {
+      if (shop && this.seoListing)
+        StorefrontSeo.updateProducts(this.seoListing, shop, this.seoNavigation);
     },
   },
 
@@ -132,7 +139,9 @@ export default {
   },
   methods: {
     updateProductsSeo(data) {
-      StorefrontSeo.updateProducts(data, this.getShop(), this.seoNavigation);
+      this.seoListing = data.parent ? data : null;
+      const shop = this.getShop();
+      if (shop) StorefrontSeo.updateProducts(data, shop, this.seoNavigation);
     },
   },
 };
