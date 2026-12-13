@@ -65,6 +65,9 @@
     class="s--shop blur-animate"
     :key="unique_key_shop"
   >
+    <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Need Login ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
+    <s-storefront-need-login-dialog />
+
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Main router view ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
     <router-view v-if="!is_private || customer_has_access" :shop="shop" />
 
@@ -89,9 +92,6 @@
 
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Products Comparison ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
       <s-comparison-button v-if="has_comparison" />
-
-      <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Need Login ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
-      <s-storefront-need-login-dialog />
 
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Notifications (Small bottom-Right) ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
       <u-notification-side />
@@ -145,6 +145,7 @@ import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin
 import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import SAccessPrivateCheck from "@selldone/components-vue/storefront/access/private/check/SAccessPrivateCheck.vue";
+import SStorefrontNeedLoginDialog from "@selldone/components-vue/storefront/login/SStorefrontNeedLoginDialog.vue";
 
 export default {
   name: "StorefrontApp",
@@ -168,12 +169,8 @@ export default {
           "@selldone/components-vue/ui/notification/side/UNotificationSide.vue"
         ),
     ),
-    SStorefrontNeedLoginDialog: defineAsyncComponent(
-      () =>
-        import(
-          "@selldone/components-vue/storefront/login/SStorefrontNeedLoginDialog.vue"
-        ),
-    ),
+    // The first buy click can request login before the delayed widgets load.
+    SStorefrontNeedLoginDialog,
     SCookieConsent: defineAsyncComponent(
       () =>
         import(
