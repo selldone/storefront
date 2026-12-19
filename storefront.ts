@@ -75,6 +75,9 @@ const app = createApp(StorefrontApp);
 const components = createComponents({});
 app.use(components);
 
+// ━━━ Prices follow the shopper's language and the shop's price format (CurrencyMixin) ━━━
+app.provide("$localizedPrices", true);
+
 //█████████████████████████████████████████████████████████████
 //――――――――――― Selldone® Storefront SDK ―――――――――――
 //█████████████████████████████████████████████████████████████
