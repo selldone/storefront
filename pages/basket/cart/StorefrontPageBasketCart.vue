@@ -778,6 +778,8 @@
                     :business-vat-result="checkout_config_busy || config_save_error ? null : bill?.business_tax"
                     :business-vat-checking="checkout_config_busy"
                     :saved-billing="basket.billing"
+                    :force-show-form="billing_required"
+                    :require-address="billing_required"
                     @change="setBasketConfig"
                   ></s-shop-billing-address-form>
                   <div v-if="config_save_error && business_vat_unsaved" class="mt-3 text-start" role="alert">
@@ -1205,6 +1207,10 @@ export default {
         ? (this.basket.bill as Basket.ICalculatedBill & { business_tax?: { status: string; reverse_charge: boolean } | null })
         : null;
     },
+    billing_required() {
+      return !!this.bill?.required_values?.includes("billing.address");
+    },
+
     can_pay() {
       return this.bill?.can_pay; // IMPORTANT! If for any reason user can not pay this order then it should be false!
     },

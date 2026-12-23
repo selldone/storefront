@@ -54,6 +54,7 @@ describe("FILE order guest download access", () => {
     vi.stubGlobal("name", "");
     (window as any).XAPI = {
       GET_ORDER_BASKET_INFO: (_shop: string, id: number) => `/orders/${id}`,
+      GET_PENDING_PAYMENT_INFO: (_shop: string, gateway: string, id: number) => `/gateways/${gateway}/${id}`,
       GENERATE_DOWNLOAD_PRODUCT_FILE_TEMP_URL: (_shop: string, product: number, file: number) => `/products/${product}/files/${file}`,
     };
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -219,6 +220,23 @@ describe("FILE order guest download access", () => {
     expect(get.mock.calls[0][1].params.code).toBeNull();
     expect(ctx.basket.code).toBeUndefined();
     expect(localStorage.getItem("guest-code")).toBe(openCode);
+  });
+
+  it("checks a returned Stripe payment once with the guest's order code, then shows the result", async () => {
+    const pending = { id: 7, gateway_code: "stripe_usd", status: "RequireAction" };
+    get.mockImplementation((url: string) => Promise.resolve({
+      data: url.startsWith("/gateways") ? { success: true } : { basket: { id: orderId, status: "Reserved", transactions_pending: [pending] } },
+    }));
+    const ctx = Object.assign(context(null, { payment_intent: "pi_synthetic" }), {
+      payment_checked: false,
+      payTransaction: pending,
+      ...OrderPage.methods,
+    });
+    await fetchOrder(ctx);
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await new Promise((done) => setTimeout(done));
+    expect(get.mock.calls.map(([url]) => url)).toEqual([`/orders/${orderId}`, "/gateways/stripe_usd/7", `/orders/${orderId}`]);
+    expect(get.mock.calls[1][1].params).toEqual({ code: paidCode });
   });
 
   it("does not attach a code when order access is rejected", async () => {

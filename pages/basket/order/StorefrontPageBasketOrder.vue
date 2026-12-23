@@ -280,6 +280,7 @@ export default {
 
       busy: false,
       busy_invoice: false,
+      payment_checked: false,
     };
   },
 
@@ -562,6 +563,25 @@ export default {
         });
     },
 
+    /** Stripe can send the buyer back before its webhook arrives: check the payment once, then show the result. */
+    checkReturnedPayment(guest_code) {
+      const payment = this.payTransaction;
+      if (this.payment_checked || !payment?.gateway_code?.startsWith("stripe"))
+        return;
+      this.payment_checked = true;
+      axios
+        .get(
+          window.XAPI.GET_PENDING_PAYMENT_INFO(
+            this.$shop.name,
+            payment.gateway_code,
+            payment.id,
+          ),
+          { params: { code: guest_code /*🥶 Guest*/ } },
+        )
+        .then(() => this.fetchOrderInfo())
+        .catch(() => {}); // The webhook still updates the order.
+    },
+
     fetchOrderInfo() {
       const basket_id = this.$route.params.basket_id;
       if (!this.$shop?.name || !basket_id) return;
@@ -607,6 +627,8 @@ export default {
 
             if (this.basket.status === Basket.Status.Payed.code || this.basket.status === Basket.Status.COD.code)
               GtagEcommerce.MeasuringPurchasesBasket(this.basket);
+
+            if (this.$route.query.payment_intent) this.checkReturnedPayment(guest_code);
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
           }

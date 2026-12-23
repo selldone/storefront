@@ -69,8 +69,9 @@ describe("business billing in online checkout", () => {
 
   function mount(lang: "en" | "fa" = "en", available = true, overrides: {
     modelValue?: (Partial<typeof billing> & { state?: string; state_code?: string }) | null;
-    receiverInfo?: typeof receiver | null;
+    receiverInfo?: Partial<typeof receiver> | null;
     forceShowForm?: boolean;
+    requireAddress?: boolean;
   } = {}) {
     const change = vi.fn();
     const props = shallowRef({
@@ -110,7 +111,8 @@ describe("business billing in online checkout", () => {
     app.component("Flag", { render: () => null });
     app.config.globalProperties.GlobalRules = GlobalRules;
     app.config.globalProperties.$store = { getters: { getCountries: [
-      { alpha2: "DE", name: "Germany" }, { alpha2: "US", name: "United States" },
+      { alpha2: "DE", name: "Germany" },
+      { alpha2: "US", name: "United States", states: [{ code: "WA", name: "Washington" }, { code: "CA", name: "California" }] },
     ] } };
     app.mount(host);
     return { change, props };
@@ -185,6 +187,23 @@ describe("business billing in online checkout", () => {
     expect(input('input[value="personal"]').checked).toBe(true);
     await edit(input('[autocomplete="name"]'), "Lena Sample");
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Lena Sample", custom: true, business: false }));
+  });
+
+  it("collects the full address for products sold only in certain locations", async () => {
+    const { change, props } = mount("en", false, { modelValue: null, receiverInfo: { country: "US", state: "California", state_code: "CA" } });
+    expect(input('[role="switch"]').checked).toBe(true);
+    props.value = { ...props.value, forceShowForm: true, requireAddress: true };
+    await nextTick(); await nextTick();
+    expect(host.querySelector('[role="switch"]')).toBeNull();
+    expect(host.querySelector(".v-select")?.textContent).toContain("California");
+    expect(host.textContent).not.toContain(en.basket_page.errors.select_billing_state);
+    await edit(input('[autocomplete="street-address"]'), "1 Test Street");
+    await edit(input('[autocomplete="address-level2"]'), "Sacramento");
+    await edit(input('[autocomplete="postal-code"]'), " 95814 ");
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({
+      custom: true, business: false, country: "US", state: "California",
+      address: "1 Test Street", city: "Sacramento", postal: "95814",
+    }));
   });
 
   it("clears the selected region and ignores late region results for the previous country", async () => {
