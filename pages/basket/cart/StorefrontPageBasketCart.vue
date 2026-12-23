@@ -52,6 +52,7 @@
         <v-row>
           <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
           <v-col class="cart-main" cols="12" lg="8" md="7">
+            <s-cart-removed-items v-if="bill?.removed_items?.length" :items="bill.removed_items" />
             <s-shop-basket-items :key="basket.id" :items="items" />
 
             <details
@@ -1041,6 +1042,7 @@ import ClubMixin from "@selldone/components-vue/mixin/club/ClubMixin.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import SOrderCheckoutForm from "@selldone/components-vue/storefront/order/checkout/SOrderCheckoutForm.vue";
 import UButtonWhatsapp from "@selldone/components-vue/ui/button/whatsapp/UButtonWhatsapp.vue";
+import SCartRemovedItems from "./SCartRemovedItems.vue";
 
 export default {
   name: "StorefrontPageBasketCart",
@@ -1080,6 +1082,7 @@ export default {
     SStorefrontCouponsList,
     SDiscountCodeInput,
     SShopBasketItems,
+    SCartRemovedItems,
   },
 
   inject: ["$shop"],
@@ -1668,6 +1671,7 @@ export default {
         .then(({ data }) => {
           if (!current() || this.checkout_config_busy) return;
           if (!data.error) {
+            if (data.items) this.basket.items = data.items; // The address set items aside or brought them back.
             this.setBasketBill(this.basket, data.bill);
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
@@ -1724,6 +1728,7 @@ export default {
         this.basket.billing = this.isObject(data.billing) ? data.billing : {};
         this.basket.form = data.form;
         this.basket.guest_email = data.guest_email;
+        if (data.items) this.basket.items = data.items; // The address set items aside or brought them back.
         this.setBasketBill(this.basket, data.bill);
       } catch (error) {
         if (!current()) return;
