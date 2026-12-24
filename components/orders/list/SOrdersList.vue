@@ -16,7 +16,7 @@
   <div class="s-table-loading" :aria-busy="busy_fetch">
     <u-loading-progress v-if="busy_fetch"></u-loading-progress>
     <v-data-table-server
-      :mobile="$vuetify.display.xs"
+      :mobile="$vuetify.display.smAndDown"
       v-model="selected"
       v-model:options="options"
       v-model:page="page"
@@ -61,8 +61,9 @@
           height="42"
         />
         <b
-          >{{ isAvocado ? "AVO" : isPos ? "POS" : type.basket_code }}-{{
-            item.id
+          >{{
+            item.label ||
+            `${isAvocado ? "AVO" : isPos ? "POS" : type.basket_code}-${item.id}`
           }}</b
         >
         <v-chip

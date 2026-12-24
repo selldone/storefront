@@ -92,7 +92,10 @@
               }}
             </template>
             ·
-            <u-price :amount="orderTotal" :currency="basket.currency" />
+            <template v-if="awaitingQuote">{{
+              $t("global.commons.waiting_review")
+            }}</template>
+            <u-price v-else :amount="orderTotal" :currency="basket.currency" />
           </p>
           <h1 class="s-order-hero__title">
             {{ $t(`order_page.hero.${stage}.title`) }}
@@ -369,6 +372,15 @@ export default {
       return price + (tax_included ? 0 : tax || 0) + (tax_shipping || 0);
     },
 
+    /** A service request has no price until the seller sends the bill. */
+    awaitingQuote() {
+      return (
+        this.type?.code === ProductType.SERVICE.code &&
+        this.basket.status === Basket.Status.Reserved.code &&
+        !this.basket.price
+      );
+    },
+
     isCanceled() {
       return (
         !!this.basket.reject ||
@@ -491,11 +503,8 @@ export default {
   },
 
   watch: {
-    type(type) {
-      if (type)
-        this.setPageTitle(
-          `Order ${type.basket_code}-` + this.$route.params.basket_id,
-        ); // Set Page Title!
+    basket(basket) {
+      if (basket) this.setPageTitle(`Order ${this.getBasketOrderCode(basket)}`); // Set Page Title!
     },
     orderAccessScope() {
       this.basket = null; // Force re-render page!
