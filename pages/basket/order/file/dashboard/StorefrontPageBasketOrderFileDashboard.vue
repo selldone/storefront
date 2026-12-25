@@ -39,14 +39,28 @@
     >
       <template v-if="selected_item">
         <p class="s-order-muted">{{ selected_item.product.title }}</p>
+        <s-shop-file-notice
+          v-if="!files?.length"
+          class="s-order-files__state"
+        />
         <s-shop-product-files-list
+          v-else
           :basket="basket"
-          :files="selected_item.product.files"
+          :class="{ 's-order-files__state': basket.downloads_paused }"
+          :files="files"
+          :paused="basket.downloads_paused"
           purchased
+          @paused="(paused) => (basket.downloads_paused = paused)"
         ></s-shop-product-files-list>
-        <p class="s-order-muted s-order-part">
-          {{ $t("order_page.files.scan_note") }}
-        </p>
+
+        <template v-if="files?.length">
+          <div v-if="basket.downloads_paused" class="s-order-files__contact">
+            <s-order-contact-button :basket="basket" />
+          </div>
+          <p v-else class="s-order-muted s-order-part">
+            {{ $t("order_page.files.scan_note") }}
+          </p>
+        </template>
       </template>
     </s-order-dialog>
   </div>
@@ -56,12 +70,16 @@
 import SShopBasketItemsList from "@selldone/components-vue/storefront/order/basket/SShopBasketItemsList.vue";
 import SOrderReturnRequests from "@selldone/components-vue/storefront/order/return/SOrderReturnRequests.vue";
 import SShopProductFilesList from "@selldone/components-vue/storefront/product/file/SShopProductFilesList.vue";
+import SShopFileNotice from "@selldone/components-vue/storefront/product/file/SShopFileNotice.vue";
+import SOrderContactButton from "@selldone/components-vue/storefront/order/chat/SOrderContactButton.vue";
 import SOrderDialog from "@selldone/components-vue/storefront/order/card/SOrderDialog.vue";
 
 export default {
   name: "StorefrontPageBasketOrderFileDashboard",
   components: {
+    SOrderContactButton,
     SOrderDialog,
+    SShopFileNotice,
     SShopProductFilesList,
     SOrderReturnRequests,
     SShopBasketItemsList,
@@ -89,4 +107,13 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.s-order-files__state {
+  margin-block-start: 12px;
+}
+.s-order-files__contact {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 12px;
+}
+</style>
