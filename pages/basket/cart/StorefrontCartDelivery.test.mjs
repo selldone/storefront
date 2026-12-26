@@ -28,10 +28,20 @@ const component = load(page.descriptor.script.content, {
   "@selldone/components-vue/plugins/gtag/GtagEcommerce": { GtagEcommerce: { MeasuringCheckoutSteps() {} } },
 }).default;
 
-test("the receipt shows the full total, payment now and balance, with no free route for mixed services", async () => {
+test("the deposit path precedes payment and uses the active service quote, including refund rates", async () => {
   const source = page.descriptor.template.content;
-  const receipt = source.slice(source.indexOf('<template v-if="bill.service_deposit'), source.indexOf('<!-- END OF PRICES -->'));
-  const render = compile(receipt.slice(0, receipt.lastIndexOf("</div>")));
+  const receipt = source.slice(source.indexOf('<div v-if="deposit_unavailable'), source.indexOf('<!-- END OF PRICES -->'));
+  const previewStart = source.indexOf("<s-service-deposit-preview");
+  assert.ok(previewStart > source.indexOf("<s-order-checkout-form"));
+  assert.ok(previewStart < source.indexOf('@click.stop="goToPaymentBasket(null)"'));
+  const actionStart = source.indexOf("<v-btn", previewStart);
+  const render = compile(
+    receipt.slice(0, receipt.lastIndexOf("</div>")) +
+    source.slice(previewStart, source.indexOf("/>", previewStart) + 2) +
+    source.slice(actionStart, source.indexOf("</v-btn>", actionStart) + "</v-btn>".length),
+  );
+  const preview = parse(readFileSync(resolve("@selldone/components-vue/storefront/payment/SServiceDepositPreview.vue"), "utf8"));
+  const previewComponent = load(preview.descriptor.script.content, { vue: { defineComponent: value => value } }).default;
   const policy = parse(readFileSync(resolve("@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue"), "utf8"));
   const renderPolicy = compile(policy.descriptor.template.content);
   const messages = {};
@@ -41,50 +51,95 @@ test("the receipt shows the full total, payment now and balance, with no free ro
   }
   const quote = { amount: 20, remaining: 75, currency: "USD", gateways: ["stripe_usd"] };
   const bill = { sum: 95, can_pay: true, service_deposit: quote };
-  async function receiptHtml(locale) {
+  const items = [{ product_id: 24, product: { title: "Consultation" }, preferences: { appointment: { slot_minutes: 45 } } }];
+  async function receiptHtml(locale, { service = true, busy = false, refreshing = false, postOrder = false } = {}) {
     const app = createSSRApp({
-      render, computed: { ...component.computed, basket: () => ({ bill }), isSubscription: () => false, refreshing_price: () => false },
+      render: postOrder ? renderPolicy : render,
+      data: () => ({ busy_save: false, intersect_payment_btn: false, isMobile: true }),
+      computed: {
+        ...component.computed, basket: () => ({ bill, items }), deposit: () => quote,
+        isService: () => service, isSubscription: () => false, light_checkout: () => true,
+        refreshing_price: () => refreshing, busy_bill: () => busy,
+        canPayAndComplete: () => true, is_service_need_pricing: () => false, bottom_nav_show: () => false,
+        enter_guest_email_error: () => false, guest_service_save_failed: () => false,
+        checkout_config_busy: () => false, business_vat_unsaved: () => false,
+      },
     });
     app.config.warnHandler = warning => assert.fail(warning);
     app.use(createI18n({ legacy: false, messages, locale, fallbackLocale: "en", missingWarn: false, fallbackWarn: false }));
-    app.component("UTextValueDashed", (_, { slots }) => h("span", [slots.label(), slots.default()]));
-    app.component("UPrice", ({ amount }) => h("b", amount));
-    app.component("SServiceDepositPolicy", { props: ["deposit"], render: renderPolicy });
+    app.config.globalProperties.getCurrentLanguage = () => ({ full_locale: locale === "fa" ? "fa-IR" : "en-US" });
+    app.config.globalProperties.$vuetify = { display: { xs: true } };
+    app.component("VBtn", { render() { return h("button", this.$slots.default()); } });
+    app.component("VFabTransition", () => null);
+    app.component("VProgressCircular", () => null);
+    app.component("CreditCard", () => null);
+    app.component("UPrice", ({ amount, currency }) => h("b", { "data-code": currency }, amount));
+    app.component("SServiceDepositPreview", {
+      ...previewComponent, render: compile(preview.descriptor.template.content),
+      components: {
+        Clock: () => null, ChevronDown: () => null,
+        UServicePaymentPath: ({ block }, { slots }) => h("ol", block.nodes.map(node =>
+          h("li", [node.label, node.isAmount ? slots.amount({ node }) : node.caption]))),
+      },
+    });
     app.component("TriangleAlert", () => null);
     app.component("ULoadingEllipsis", () => null);
     return renderToString(app);
   }
   for (const locale of ["en", "fa", "missing"]) {
     const html = await receiptHtml(locale);
-    assert.match(html, /<b>95<\/b>.*<b>75<\/b>.*<b>20<\/b>/s);
-    assert.ok(html.includes(locale === "fa" ? "مانده پس از تأیید فروشنده" : "Balance after seller confirmation"));
+    assert.match(html, /Consultation.*data-code="USD">95<\/b>.*data-code="USD">20<\/b>.*data-code="USD">75<\/b>/s);
+    assert.ok(html.includes(locale === "fa" ? "پرداخت پس از تأیید" : "Pay after confirmation"));
+    assert.match(html, /<\/section>.*<button.*select-address-button/s);
+    assert.doesNotMatch(html, /s--shop-basket-buy-button/);
     assert.doesNotMatch(html, /Refund if|بازپرداخت/);
   }
-  Object.assign(quote, { deposit_amount: 15, cancel_refund: 7.5, no_show_refund: 0 });
+  Object.assign(quote, { deposit_amount: 20, cancel_refund: 10, no_show_refund: 0, cancel_refund_percent: 50, no_show_refund_percent: 0 });
   for (const locale of ["en", "fa", "missing"]) {
     const html = await receiptHtml(locale);
-    assert.match(html, /<b>15<\/b>.*<b>7.5<\/b>.*<b>0<\/b>/s);
-    assert.match(html, locale === "fa" ? /لغو از طرف شما.*عدم حضور.*سایر پرداخت‌ها/s : /Refund if you cancel.*don’t show up.*other payments/s);
+    assert.match(html, locale === "fa" ? /بیعانه هنگام سفارش.*لغو از طرف شما.*50٪ از بیعانه.*عدم حضور.*0٪ از بیعانه.*سایر پرداخت‌ها/s
+      : /45 min.*Deposit now.*Seller confirms.*No automatic charge.*Refund if you cancel.*50% of your deposit.*don’t show up.*0% of your deposit.*other payments/s);
+    const summaries = [...html.matchAll(/<summary>(.*?)<\/summary>/gs)].map(match => match[1]);
+    assert.equal(summaries.length, 2);
+    assert.match(summaries[0], /data-code="USD">10<\/b>/);
+    assert.match(summaries[1], /data-code="USD">0<\/b>/);
   }
+  for (const state of [{ busy: true }, { refreshing: true }, { service: false }]) {
+    assert.doesNotMatch(await receiptHtml("en", state), /s-deposit-preview/);
+  }
+  // Percentages are terms, not ratios inferred from the rounded refund.
+  Object.assign(quote, { currency: "JPY", deposit_amount: 3, cancel_refund: 1, cancel_refund_percent: 40 });
+  assert.match(await receiptHtml("en"), /Pay now.*Reservation deposit.*data-code="JPY">3<\/b>.*Deposit refunds.*40% of your deposit.*data-code="JPY">1<\/b>.*Seller keeps.*data-code="JPY">2<\/b>/s);
+  items.push({ product_id: 93, product: { title: "Workshop" } });
+  Object.assign(quote, { cancel_refund_percent: null, refund_rates: [
+    { product_id: 24, cancel_refund_percent: 50, no_show_refund_percent: 0 },
+    { product_id: 93, cancel_refund_percent: 25, no_show_refund_percent: 0 },
+  ] });
+  assert.match(await receiptHtml("en"), /Consultation.*50% of your deposit.*Workshop.*25% of your deposit.*don’t show up.*0% of your deposit/s);
+
+  Object.assign(quote, { currency: "USD", deposit_amount: 15, cancel_refund: 7.5 });
   quote.refund_reason = "no_show";
-  assert.match(await receiptHtml("en"), /Customer did not attend.*Refund.*<b>0<\/b>/s);
-  assert.doesNotMatch(await receiptHtml("en"), /Refund if you cancel/);
+  assert.match(await receiptHtml("en", { postOrder: true }), /Customer did not attend.*Refund.*data-code="USD">0<\/b>/s);
+  assert.doesNotMatch(await receiptHtml("en", { postOrder: true }), /Refund if you cancel/);
   quote.refund_reason = "customer_cancel";
-  assert.match(await receiptHtml("en"), /order has been withdrawn.*Refund.*<b>7.5<\/b>/s);
-  assert.doesNotMatch(await receiptHtml("en"), /don’t show up/);
+  assert.match(await receiptHtml("en", { postOrder: true }), /order has been withdrawn.*Refund.*data-code="USD">7.5<\/b>/s);
+  assert.doesNotMatch(await receiptHtml("en", { postOrder: true }), /don’t show up/);
   delete quote.refund_reason;
   const ctx = { bill, get deposit_unavailable() { return component.computed.deposit_unavailable.call(this); } };
   assert.equal(component.computed.can_pay.call(ctx), true);
-  for (const separate of [true, false]) {
-    bill.service_deposit = { separate, gateways: [] };
+  for (const invalid of [{ separate: true, gateways: [] }, { gateways: [] }, { ...quote, remaining: 0 }, { ...quote, available: false }]) {
+    bill.service_deposit = invalid;
     assert.equal(component.computed.can_pay.call(ctx), false);
-    assert.match(await receiptHtml("en"), separate ? /separate order/ : /Unavailable/);
+    const html = await receiptHtml("en");
+    assert.match(html, invalid.separate ? /separate order/ : /Unavailable/);
+    assert.doesNotMatch(html, /s-deposit-preview/);
     component.methods.submitServiceOrder.call(ctx);
     component.methods.goToPaymentBasket.call(ctx);
   }
   delete bill.service_deposit;
   assert.equal(component.computed.can_pay.call(ctx), true);
-  assert.doesNotMatch(await receiptHtml("en"), /seller confirmation/);
+  assert.doesNotMatch(await receiptHtml("en"), /s-deposit-preview/);
+  assert.match(await receiptHtml("en"), /s--shop-basket-buy-button/);
 });
 
 test("all-pickup requires a pickup selection for every vendor and the store", () => {

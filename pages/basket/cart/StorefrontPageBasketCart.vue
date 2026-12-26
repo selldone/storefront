@@ -442,28 +442,11 @@
 
                   <!-- ====================================== TOTAL PRICE ================================= -->
 
-                  <template v-if="bill.service_deposit && !refreshing_price">
-                    <div v-if="deposit_unavailable" class="receipt-notice" role="alert">
-                      <TriangleAlert :size="17" aria-hidden="true" />
-                      <span v-if="bill.service_deposit.separate">{{ $t("basket_page.service_deposit_separate") }}</span>
-                      <span v-else>{{ $t("global.actions.online_payment") }} · {{ $t("global.commons.unavailable") }}</span>
-                    </div>
-                    <template v-else>
-                      <div class="data-row">
-                        <u-text-value-dashed>
-                          <template #label>{{ $t("basket_page.final_price") }}</template>
-                          <u-price :amount="final_price" :currency="bill.service_deposit.currency" />
-                        </u-text-value-dashed>
-                      </div>
-                      <div class="data-row">
-                        <u-text-value-dashed>
-                          <template #label>{{ $t("basket_page.service_balance") }}</template>
-                          <u-price :amount="bill.service_deposit.remaining" :currency="bill.service_deposit.currency" />
-                        </u-text-value-dashed>
-                      </div>
-                      <s-service-deposit-policy :deposit="bill.service_deposit" />
-                    </template>
-                  </template>
+                  <div v-if="deposit_unavailable && !refreshing_price" class="receipt-notice" role="alert">
+                    <TriangleAlert :size="17" aria-hidden="true" />
+                    <span v-if="bill.service_deposit?.separate">{{ $t("basket_page.service_deposit_separate") }}</span>
+                    <span v-else>{{ $t("global.actions.online_payment") }} · {{ $t("global.commons.unavailable") }}</span>
+                  </div>
 
                   <div class="total-price-after-discount">
                     <div
@@ -884,6 +867,13 @@
 
                 <!-- ********************************** Payment ********************************** -->
 
+                <s-service-deposit-preview
+                  v-if="isService && bill?.service_deposit && !deposit_unavailable && !refreshing_price && !busy_bill"
+                  :deposit="bill.service_deposit"
+                  :total="final_price"
+                  :items="items"
+                />
+
                 <div
                   v-intersect="
                     (isIntersecting, entries, observer) => {
@@ -895,11 +885,12 @@
                 >
                   <div class="widget-buttons">
                     <!-- Payment button (Online & COD) -->
+                    <!-- Keep the deposit action below its terms even when the receipt starts offscreen. -->
                     <v-btn
                       v-if="canPayAndComplete && !is_service_need_pricing"
                       :class="{
                         's--shop-basket-buy-button slideInUp':
-                          !intersect_payment_btn,
+                          !intersect_payment_btn && !bill?.service_deposit,
                         'is-mobile': isMobile,
                         '-up': bottom_nav_show,
                       }"
@@ -920,7 +911,7 @@
                       {{ $t("basket_page.pay_and_complete_action") }}
 
                       <u-price
-                        v-if="pay_now > 0 && !intersect_payment_btn"
+                        v-if="pay_now > 0 && !intersect_payment_btn && !bill?.service_deposit"
                         :amount="pay_now"
                         :currency="basket.currency"
                         class="ms-3 ps-3 border-start"
@@ -1095,7 +1086,7 @@ import SOrderShippingStoresOptions from "@selldone/components-vue/storefront/ord
 import SOrderShippingPackageItems from "@selldone/components-vue/storefront/order/shipping/SOrderShippingPackageItems.vue";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import { Basket, Order } from "@selldone/core-js/models";
-import SServiceDepositPolicy from "@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue";
+import SServiceDepositPreview, { type ServiceDepositQuote } from "@selldone/components-vue/storefront/payment/SServiceDepositPreview.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import UMapView from "@selldone/components-vue/ui/map/view/UMapView.vue";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
@@ -1121,7 +1112,7 @@ export default {
   ],
 
   components: {
-    SServiceDepositPolicy,
+    SServiceDepositPreview,
     BadgeCheck, Ban, CircleCheck, CreditCard, Gift, Info, LogIn,
     Mail, MapPin, Package, Plus, ShieldAlert, TriangleAlert,
     ChevronDown,
@@ -1277,10 +1268,7 @@ export default {
         ? (this.basket.bill as Basket.ICalculatedBill & {
             business_tax?: { status: string; reverse_charge: boolean } | null;
             vendor_service_guest_contact?: boolean;
-            service_deposit?: {
-              amount?: number; remaining?: number; currency?: string; gateways: string[]; separate?: boolean;
-              deposit_amount?: number; cancel_refund?: number; no_show_refund?: number;
-            };
+            service_deposit?: ServiceDepositQuote;
           })
         : null;
     },
@@ -1290,7 +1278,10 @@ export default {
 
     deposit_unavailable() {
       const quote = this.bill?.service_deposit;
-      return !!quote && (quote.separate || !quote.gateways?.length || (quote.amount ?? 0) <= 0);
+      return !!quote && (
+        quote.separate || quote.available === false || !quote.gateways?.length ||
+        (quote.amount ?? 0) <= 0 || (quote.remaining ?? 0) <= 0
+      );
     },
     can_pay() {
       return this.bill?.can_pay && !this.deposit_unavailable;
