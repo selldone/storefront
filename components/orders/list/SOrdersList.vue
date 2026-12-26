@@ -146,7 +146,13 @@
       </template>
 
       <template v-slot:item.status="{ item }">
-        <s-order-status-view :status="item.status"></s-order-status-view>
+        <span v-if="isService && item.status === 'Payed' && item.service_deposit?.paid && !item.service_deposit.settled">
+          {{ $t("basket_page.service_deposit") }} · {{ $t("order_page.payment.payment_completed") }}
+          <small v-if="!item.reject && !item.withdraw" class="d-block">
+            {{ $t(item.service_deposit.bill_id ? "global.commons.payment_not_settled" : "global.service.capacity.status_pending") }}
+          </small>
+        </span>
+        <s-order-status-view v-else :status="item.status"></s-order-status-view>
       </template>
 
       <template v-if="!isPos" v-slot:item.delivery_state="{ item }">

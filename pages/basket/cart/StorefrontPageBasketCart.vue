@@ -442,13 +442,36 @@
 
                   <!-- ====================================== TOTAL PRICE ================================= -->
 
+                  <template v-if="bill.service_deposit && !refreshing_price">
+                    <div v-if="deposit_unavailable" class="receipt-notice" role="alert">
+                      <TriangleAlert :size="17" aria-hidden="true" />
+                      <span v-if="bill.service_deposit.separate">{{ $t("basket_page.service_deposit_separate") }}</span>
+                      <span v-else>{{ $t("global.actions.online_payment") }} · {{ $t("global.commons.unavailable") }}</span>
+                    </div>
+                    <template v-else>
+                      <div class="data-row">
+                        <u-text-value-dashed>
+                          <template #label>{{ $t("basket_page.final_price") }}</template>
+                          <u-price :amount="final_price" :currency="bill.service_deposit.currency" />
+                        </u-text-value-dashed>
+                      </div>
+                      <div class="data-row">
+                        <u-text-value-dashed>
+                          <template #label>{{ $t("basket_page.service_balance") }}</template>
+                          <u-price :amount="bill.service_deposit.remaining" :currency="bill.service_deposit.currency" />
+                        </u-text-value-dashed>
+                      </div>
+                      <s-service-deposit-policy :deposit="bill.service_deposit" />
+                    </template>
+                  </template>
+
                   <div class="total-price-after-discount">
                     <div
                       class="spacer-line mb-2"
-                      :caption="$t('basket_page.final_price')"
+                      :caption="$t(payment_caption)"
                       role="heading"
                       aria-level="3"
-                      :aria-label="$t('basket_page.final_price')"
+                      :aria-label="$t(payment_caption)"
                     />
                     <p class="value">
                       <u-loading-ellipsis
@@ -457,7 +480,7 @@
                         :light="light_checkout"
                       ></u-loading-ellipsis>
 
-                      <u-price v-else :amount="final_price"></u-price>
+                      <u-price v-else :amount="pay_now"></u-price>
 
                       <span v-if="isSubscription && subscription_period_obj">
                         / {{ $t(subscription_period_obj.title) }}</span
@@ -598,8 +621,8 @@
                         }}
 
                         <u-price
-                          v-if="final_price > 0 && !intersect_location_btn"
-                          :amount="final_price"
+                          v-if="pay_now > 0 && !intersect_location_btn"
+                          :amount="pay_now"
                           :currency="basket.currency"
                           class="ms-3 ps-3 border-start"
                         ></u-price>
@@ -897,8 +920,8 @@
                       {{ $t("basket_page.pay_and_complete_action") }}
 
                       <u-price
-                        v-if="final_price > 0 && !intersect_payment_btn"
-                        :amount="final_price"
+                        v-if="pay_now > 0 && !intersect_payment_btn"
+                        :amount="pay_now"
                         :currency="basket.currency"
                         class="ms-3 ps-3 border-start"
                       ></u-price>
@@ -1072,6 +1095,7 @@ import SOrderShippingStoresOptions from "@selldone/components-vue/storefront/ord
 import SOrderShippingPackageItems from "@selldone/components-vue/storefront/order/shipping/SOrderShippingPackageItems.vue";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import { Basket, Order } from "@selldone/core-js/models";
+import SServiceDepositPolicy from "@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import UMapView from "@selldone/components-vue/ui/map/view/UMapView.vue";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
@@ -1097,6 +1121,7 @@ export default {
   ],
 
   components: {
+    SServiceDepositPolicy,
     BadgeCheck, Ban, CircleCheck, CreditCard, Gift, Info, LogIn,
     Mail, MapPin, Package, Plus, ShieldAlert, TriangleAlert,
     ChevronDown,
@@ -1252,6 +1277,10 @@ export default {
         ? (this.basket.bill as Basket.ICalculatedBill & {
             business_tax?: { status: string; reverse_charge: boolean } | null;
             vendor_service_guest_contact?: boolean;
+            service_deposit?: {
+              amount?: number; remaining?: number; currency?: string; gateways: string[]; separate?: boolean;
+              deposit_amount?: number; cancel_refund?: number; no_show_refund?: number;
+            };
           })
         : null;
     },
@@ -1259,8 +1288,12 @@ export default {
       return !!this.bill?.required_values?.includes("billing.address");
     },
 
+    deposit_unavailable() {
+      const quote = this.bill?.service_deposit;
+      return !!quote && (quote.separate || !quote.gateways?.length || (quote.amount ?? 0) <= 0);
+    },
     can_pay() {
-      return this.bill?.can_pay; // IMPORTANT! If for any reason user can not pay this order then it should be false!
+      return this.bill?.can_pay && !this.deposit_unavailable;
     },
     checkout_config_busy() {
       return this.busy_save || this.pending_config_save;
@@ -1304,6 +1337,14 @@ export default {
     final_price() {
       return this.bill && this.bill.sum;
     },
+    pay_now() {
+      return this.deposit_unavailable ? this.final_price : this.bill?.service_deposit?.amount ?? this.final_price;
+    },
+    payment_caption() {
+      return this.bill?.service_deposit && !this.deposit_unavailable
+        ? "global.payment_form.cod_advance.online_now"
+        : "basket_page.final_price";
+    },
 
     filtered_types() {
       return Object.values(ProductType).filter(
@@ -1339,7 +1380,7 @@ export default {
      * It determines delivery and product type support COD or not!
      */
     deliverySupportCOD() {
-      return this.bill?.can_cod; // Only for physical and service!
+      return !this.bill?.service_deposit && this.bill?.can_cod;
     },
 
     can_pay_cod() {
@@ -1845,7 +1886,7 @@ export default {
     //―――――――――――――――――――――― Final Step > Go to payment (Physical, Virtual, File) ――――――――――――――――――――
 
     goToPaymentBasket(gateway) {
-      if (this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
+      if (this.deposit_unavailable || this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
       //―――――― 🎗️ Subscription ――――――
       // The payment process for subscription is different! We send permitted gateways from the backend.
       if (this.isSubscription) {
@@ -1912,7 +1953,7 @@ export default {
     //―――――――――――――――――――――― Final Step > Submit service order (No payment here) (Service) ――――――――――――――――――――
 
     submitServiceOrder() {
-      if (this.busy_submit || this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
+      if (this.bill?.service_deposit || this.busy_submit || this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
       if (!this.user && !this.has_guest_payment) {
         this.NeedLogin();
         return;

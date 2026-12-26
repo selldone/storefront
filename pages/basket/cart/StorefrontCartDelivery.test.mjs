@@ -5,6 +5,9 @@ import test from "node:test";
 import vm from "node:vm";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
+import { compile, createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createI18n } from "vue-i18n";
 
 const resolve = createRequire(import.meta.url).resolve;
 function load(source, dependencies = {}, globals = {}) {
@@ -24,6 +27,65 @@ const component = load(page.descriptor.script.content, {
   [carriers]: load(readFileSync(resolve(carriers + ".ts"), "utf8")),
   "@selldone/components-vue/plugins/gtag/GtagEcommerce": { GtagEcommerce: { MeasuringCheckoutSteps() {} } },
 }).default;
+
+test("the receipt shows the full total, payment now and balance, with no free route for mixed services", async () => {
+  const source = page.descriptor.template.content;
+  const receipt = source.slice(source.indexOf('<template v-if="bill.service_deposit'), source.indexOf('<!-- END OF PRICES -->'));
+  const render = compile(receipt.slice(0, receipt.lastIndexOf("</div>")));
+  const policy = parse(readFileSync(resolve("@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue"), "utf8"));
+  const renderPolicy = compile(policy.descriptor.template.content);
+  const messages = {};
+  for (const locale of ["en", "fa"]) {
+    const catalog = family => load(readFileSync(resolve("@selldone/translate/" + family + "/" + locale + ".ts"), "utf8")).default;
+    messages[locale] = { ...catalog("shop"), global: catalog("global") };
+  }
+  const quote = { amount: 20, remaining: 75, currency: "USD", gateways: ["stripe_usd"] };
+  const bill = { sum: 95, can_pay: true, service_deposit: quote };
+  async function receiptHtml(locale) {
+    const app = createSSRApp({
+      render, computed: { ...component.computed, basket: () => ({ bill }), isSubscription: () => false, refreshing_price: () => false },
+    });
+    app.config.warnHandler = warning => assert.fail(warning);
+    app.use(createI18n({ legacy: false, messages, locale, fallbackLocale: "en", missingWarn: false, fallbackWarn: false }));
+    app.component("UTextValueDashed", (_, { slots }) => h("span", [slots.label(), slots.default()]));
+    app.component("UPrice", ({ amount }) => h("b", amount));
+    app.component("SServiceDepositPolicy", { props: ["deposit"], render: renderPolicy });
+    app.component("TriangleAlert", () => null);
+    app.component("ULoadingEllipsis", () => null);
+    return renderToString(app);
+  }
+  for (const locale of ["en", "fa", "missing"]) {
+    const html = await receiptHtml(locale);
+    assert.match(html, /<b>95<\/b>.*<b>75<\/b>.*<b>20<\/b>/s);
+    assert.ok(html.includes(locale === "fa" ? "مانده پس از تأیید فروشنده" : "Balance after seller confirmation"));
+    assert.doesNotMatch(html, /Refund if|بازپرداخت/);
+  }
+  Object.assign(quote, { deposit_amount: 15, cancel_refund: 7.5, no_show_refund: 0 });
+  for (const locale of ["en", "fa", "missing"]) {
+    const html = await receiptHtml(locale);
+    assert.match(html, /<b>15<\/b>.*<b>7.5<\/b>.*<b>0<\/b>/s);
+    assert.match(html, locale === "fa" ? /لغو از طرف شما.*عدم حضور.*سایر پرداخت‌ها/s : /Refund if you cancel.*don’t show up.*other payments/s);
+  }
+  quote.refund_reason = "no_show";
+  assert.match(await receiptHtml("en"), /Customer did not attend.*Refund.*<b>0<\/b>/s);
+  assert.doesNotMatch(await receiptHtml("en"), /Refund if you cancel/);
+  quote.refund_reason = "customer_cancel";
+  assert.match(await receiptHtml("en"), /order has been withdrawn.*Refund.*<b>7.5<\/b>/s);
+  assert.doesNotMatch(await receiptHtml("en"), /don’t show up/);
+  delete quote.refund_reason;
+  const ctx = { bill, get deposit_unavailable() { return component.computed.deposit_unavailable.call(this); } };
+  assert.equal(component.computed.can_pay.call(ctx), true);
+  for (const separate of [true, false]) {
+    bill.service_deposit = { separate, gateways: [] };
+    assert.equal(component.computed.can_pay.call(ctx), false);
+    assert.match(await receiptHtml("en"), separate ? /separate order/ : /Unavailable/);
+    component.methods.submitServiceOrder.call(ctx);
+    component.methods.goToPaymentBasket.call(ctx);
+  }
+  delete bill.service_deposit;
+  assert.equal(component.computed.can_pay.call(ctx), true);
+  assert.doesNotMatch(await receiptHtml("en"), /seller confirmation/);
+});
 
 test("all-pickup requires a pickup selection for every vendor and the store", () => {
   const a = { vendor_id: 7, type: "Pickup" };

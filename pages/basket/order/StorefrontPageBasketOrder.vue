@@ -101,7 +101,11 @@
           <h1 class="s-order-hero__title">
             {{ $t(titleKey) }}
           </h1>
-          <p v-if="rejectReason || lead" class="s-order-hero__lead">
+          <p v-if="balanceDue" class="s-order-hero__lead">
+            {{ $t("basket_page.service_balance") }}
+            <u-price :amount="basket.service_deposit.remaining" :currency="basket.currency" />
+          </p>
+          <p v-else-if="rejectReason || lead" class="s-order-hero__lead">
             {{ rejectReason || lead }}
           </p>
           <p v-if="rejectDeadline" class="s-order-hero__lead">
@@ -126,6 +130,14 @@
           <v-icon size="18">credit_card</v-icon>
           {{ $t("global.actions.pay_now") }}
         </button>
+        <a
+          v-else-if="balanceDue"
+          class="s-order-hero__action"
+          href="#order-payment"
+        >
+          {{ $t("order_page.payment.title") }}
+          <v-icon size="18">south</v-icon>
+        </a>
         <a
           v-else-if="stage === 'pickup'"
           class="s-order-hero__action"
@@ -185,7 +197,7 @@
           @request:refresh="fetchOrderInfo()"
         />
 
-        <aside class="s-order-page__side">
+        <aside id="order-payment" class="s-order-page__side">
           <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Payment ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
           <s-shop-customer-order-payment-widget
             :order="basket"
@@ -390,9 +402,16 @@ export default {
       );
     },
 
+    balanceDue() {
+      const deposit = this.basket?.service_deposit;
+      return !!deposit?.paid && !deposit.settled && !this.isCanceled && !this.basket.withdraw &&
+        this.basket.bills?.some(bill => bill.id === deposit.bill_id && bill.status === "PENDING" &&
+          !bill.cash_review_pending && bill.cash_receipt_status !== "pending" && bill.payment?.status !== "RequireCapture");
+    },
+
     /** First pending payment the customer still has to complete. */
     payTransaction() {
-      if (this.isCanceled || this.basket.status === Basket.Status.Payed.code)
+      if (this.isCanceled || (this.basket.status === Basket.Status.Payed.code && !this.balanceDue))
         return null;
       if (this.basket.bills?.some(bill => bill.status === "PENDING" &&
         (bill.cash_review_pending === true || bill.cash_receipt_status === "pending"))) return null;
@@ -408,7 +427,7 @@ export default {
 
     stage() {
       if (this.isCanceled) return "cancelled";
-      if (this.payTransaction) return "pay";
+      if (this.payTransaction || this.balanceDue) return "pay";
       if (this.vendorService) return STEPS[this.vendorService.state]?.stage || "service";
       const stage = STEPS[this.basket.delivery_state]?.stage || "review";
       // A sent pickup order waits at the pickup point instead of travelling.

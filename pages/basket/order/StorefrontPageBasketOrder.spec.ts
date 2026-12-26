@@ -88,6 +88,28 @@ describe("SERVICE order progress", () => {
     expect(page.steps.every((step: { done: boolean }) => step.done)).toBe(true);
   });
 
+  it("waits for confirmation, then offers only the outstanding reservation balance", () => {
+    const page = summary([{}]);
+    const deposit = { paid: true, settled: false, amount: 20, remaining: 75, bill_id: null as number | null };
+    Object.assign(page.basket, { status: "Payed", price: 95, service_deposit: deposit, bills: [] });
+    expect(page.stage).toBe("review");
+    expect(page.orderTotal).toBe(95);
+    deposit.bill_id = 7;
+    page.basket.delivery_state = "OrderConfirm";
+    page.basket.bills = [{ id: 7, status: "PENDING" }];
+    expect(page.stage).toBe("pay");
+    page.basket.transactions_pending = [{ status: "RequireAction" }];
+    expect(page.payTransaction).toBe(page.basket.transactions_pending[0]);
+    page.basket.reject = "Declined";
+    expect(page.stage).toBe("cancelled");
+    expect(page.payTransaction).toBeNull();
+    delete page.basket.reject;
+    deposit.settled = true;
+    page.basket.bills[0].status = "PAYED";
+    expect(page.payTransaction).toBeNull();
+    expect(page.stage).toBe("confirmed");
+  });
+
   it("keeps other order types unchanged and suppresses payment retries during cash review", () => {
     const page = summary([{ vendor_service_state: "OrderConfirm" }]);
     page.basket.transactions_pending = [{ status: "RequireAction" }];
