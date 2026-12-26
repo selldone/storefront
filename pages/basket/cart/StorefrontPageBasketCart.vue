@@ -708,6 +708,10 @@
                     </div>
                   </template>
                   <template v-else-if="has_guest_payment">
+                    <p v-if="show_guest_service_contact" class="receipt-notice" role="note">
+                      <Info :size="17" aria-hidden="true" />
+                      {{ $t("basket_page.vendor_service_contact_notice") }}
+                    </p>
                     <v-text-field
                       v-model="guest_email"
                       variant="solo"
@@ -744,6 +748,33 @@
                         </div>
                       </template>
                     </v-text-field>
+                    <template v-if="show_guest_service_contact">
+                      <v-text-field
+                        v-model="guest_name"
+                        autocomplete="name"
+                        :label="`${$t('global.commons.name')} (${$t('global.commons.optional')})`"
+                        maxlength="100"
+                        variant="solo"
+                        rounded="lg"
+                        class="mt-4 mx-auto"
+                        max-width="500"
+                        hide-details="auto"
+                        @blur="saveGuestContact"
+                      />
+                      <v-text-field
+                        v-model="guest_phone"
+                        type="tel"
+                        autocomplete="tel"
+                        :label="`${$t('global.commons.phone')} (${$t('global.commons.optional')})`"
+                        maxlength="32"
+                        variant="solo"
+                        rounded="lg"
+                        class="mt-3 mx-auto"
+                        max-width="500"
+                        hide-details="auto"
+                        @blur="saveGuestContact"
+                      />
+                    </template>
                   </template>
 
                 <div v-else class="widget-buttons">
@@ -1132,6 +1163,8 @@ export default {
     setBasketConfigThrottle: null as ReturnType<typeof throttle<() => void>> | null,
 
     guest_email: null,
+    guest_name: "",
+    guest_phone: "",
 
     form: null,
     //-------------- Billing Info -------------
@@ -1207,7 +1240,10 @@ export default {
 
     bill() {
       return this.basket
-        ? (this.basket.bill as Basket.ICalculatedBill & { business_tax?: { status: string; reverse_charge: boolean } | null })
+        ? (this.basket.bill as Basket.ICalculatedBill & {
+            business_tax?: { status: string; reverse_charge: boolean } | null;
+            vendor_service_guest_contact?: boolean;
+          })
         : null;
     },
     billing_required() {
@@ -1496,6 +1532,10 @@ export default {
     has_guest_payment() {
       return ShopOptionsHelper.HasGuestPayment(this.$shop);
     },
+    show_guest_service_contact() {
+      return !this.user && this.has_guest_payment && this.isService && !this.has_delivery
+        && !this.receiver_info?.address && this.bill?.vendor_service_guest_contact === true;
+    },
     enter_guest_email_error(){
       return   !this.user &&  this.has_guest_payment && !this.guest_email // Guest email is required!
     }
@@ -1649,6 +1689,8 @@ export default {
       this.form = Object.assign({}, this.basket.form);
 
       this.guest_email=this.basket.guest_email;
+      this.guest_name = this.receiver_info?.name ?? "";
+      this.guest_phone = this.receiver_info?.phone ?? "";
 
 
       if (!this.bill) {
@@ -1685,6 +1727,15 @@ export default {
         });
     },
     //---------------------------- Update customer info set --------------------
+
+    saveGuestContact() {
+      if (!this.show_guest_service_contact) return;
+      const name = this.guest_name.trim();
+      const phone = this.guest_phone.trim();
+      if (name === (this.receiver_info?.name ?? "") && phone === (this.receiver_info?.phone ?? "")) return;
+      this.basket.receiver_info = { ...this.receiver_info, name: name || null, phone: phone || null };
+      this.setBasketConfig();
+    },
 
     setBasketConfig() {
       this.config_version++;

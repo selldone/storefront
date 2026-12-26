@@ -68,6 +68,57 @@ test("checkout validates real coordinates including zero and honors address-only
   assert.equal(component.computed.is_valid_location.call({ no_map: true, receiver_info: { address: "Sample Lane" } }), true);
 });
 
+test("the optional service contact form needs an eligible bill, a guest, and no shipping address", () => {
+  const guest = { has_guest_payment: true, isService: true, bill: { vendor_service_guest_contact: true } };
+  const visible = overrides => component.computed.show_guest_service_contact.call({ ...guest, ...overrides });
+  assert.equal(visible({}), true);
+  for (const blocked of [
+    { bill: null }, { bill: {} }, { bill: { vendor_service_guest_contact: "true" } },
+    { has_guest_payment: false }, { user: { id: 2 } }, { has_delivery: true }, { isService: false },
+    { receiver_info: { address: "Delivery address" } },
+  ]) {
+    assert.equal(visible(blocked), false);
+  }
+  assert.equal(component.computed.enter_guest_email_error.call({ ...guest, guest_email: "guest@example.test" }), false);
+});
+
+test("the guest can enter, edit, and clear contact details without changing delivery or billing", () => {
+  const basket = {
+    guest_email: "guest@example.test", receiver_info: { country: "US" },
+    billing: { name: "Billing only" }, delivery_info: { pickup_address: { name: "Pickup only" } },
+  };
+  const ctx = {
+    ...component.methods, basket, bill: {}, show_guest_service_contact: true,
+    get receiver_info() { return this.basket.receiver_info; },
+    config_version: 0,
+  };
+  ctx.loadFromBasket();
+  assert.equal(ctx.guest_name, "");
+  assert.equal(ctx.guest_phone, "");
+  ctx.saveGuestContact();
+  assert.equal(ctx.config_version, 0);
+  ctx.guest_name = " Alex ";
+  ctx.guest_phone = "+1 555 0100";
+  ctx.saveGuestContact();
+  assert.equal(ctx.config_version, 1);
+  assert.equal(ctx.pending_config_save, true);
+  assert.deepEqual({ ...basket.receiver_info }, { country: "US", name: "Alex", phone: "+1 555 0100" });
+  ctx.loadFromBasket();
+  assert.equal(ctx.guest_name, "Alex");
+  assert.equal(ctx.guest_phone, "+1 555 0100");
+  ctx.guest_name = ctx.guest_phone = "";
+  ctx.show_guest_service_contact = false;
+  ctx.saveGuestContact();
+  assert.equal(ctx.config_version, 1);
+  ctx.show_guest_service_contact = true;
+  ctx.saveGuestContact();
+  assert.equal(ctx.config_version, 2);
+  assert.deepEqual({ ...basket.receiver_info }, { country: "US", name: null, phone: null });
+  assert.equal(basket.guest_email, "guest@example.test");
+  assert.deepEqual(basket.billing, { name: "Billing only" });
+  assert.deepEqual(basket.delivery_info, { pickup_address: { name: "Pickup only" } });
+});
+
 test("only confirming a switch to delivery clears the store pickup", () => {
   const receiver = { address: "Pickup station", phone: "5550100" };
   const vendor = [{ vendor_id: 3, type: "Pickup" }];
