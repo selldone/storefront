@@ -133,10 +133,10 @@
         <span
           v-if="isService && item.status === 'Reserved' && !item.price"
           class="text-muted"
-          ><v-icon class="me-1 blink-me" color="blue" size="x-small"
+          ><v-icon v-if="!vendorServices[item.id]" class="me-1 blink-me" color="blue" size="x-small"
             >lens</v-icon
           >
-          {{ $t("global.commons.waiting_review") }}</span
+          {{ $t(vendorServices[item.id] ? "global.commons.not_set" : "global.commons.waiting_review") }}</span
         >
         <u-price
           v-else
@@ -157,9 +157,10 @@
           </p>
           <div v-else class="m-0 pt-2">
             <s-order-delivery-status-stepper
+              v-if="!vendorServices[item.id] || orders_states[vendorServices[item.id].state]"
               :has-subscription="isSubscription"
               :is-subscribed="item.status === 'Payed'"
-              :state="item.delivery_state"
+              :state="vendorServices[item.id]?.state || item.delivery_state"
               :states="orders_states"
               class="my-1"
               @mouseEnterToCustomer="(n) => setActivator(n, item)"
@@ -169,7 +170,7 @@
               class="py-1 small min-width-200 d-flex align-center justify-center"
             >
               <span class="text-muted">
-                {{ getDeliveryStateString(item.delivery_state) }}
+                {{ vendorServices[item.id] ? $t(vendorServices[item.id].title) : getDeliveryStateString(item.delivery_state) }}
               </span>
               <template v-if="item.receiver_info">
                 <span class="dashed-flex-space"></span>
@@ -259,6 +260,7 @@ import SOrderChatMessage from "@selldone/components-vue/storefront/order/chat/me
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import OrderMixin from "@selldone/components-vue/mixin/order/OrderMixin.ts";
+import { vendorServiceProgress } from "./service-progress";
 
 export default {
   name: "SOrdersList",
@@ -332,6 +334,10 @@ export default {
 
     isService() {
       return this.type?.code === ProductType.SERVICE.code;
+    },
+    vendorServices() {
+      if (!this.isService) return {};
+      return Object.fromEntries(this.orders.map(order => [order.id, vendorServiceProgress(order)]));
     },
     isSubscription() {
       return this.type?.code === ProductType.SUBSCRIPTION.code;

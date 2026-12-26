@@ -11,11 +11,17 @@ vi.mock("@selldone/components-vue/plugins/gtag/GtagEcommerce", () => ({
   GtagEcommerce: { MeasuringPurchasesBasket: vi.fn() },
 }));
 vi.mock("@selldone/core-js", () => ({
-  Basket: { Status: { Open: { code: "Open" }, Payed: { code: "Payed" }, COD: { code: "COD" }, Canceled: { code: "Canceled" } } },
-  Order: { RejectReasons: {} },
+  Basket: {
+    Status: { Open: { code: "Open" }, Reserved: { code: "Reserved" }, Payed: { code: "Payed" }, COD: { code: "COD" }, Canceled: { code: "Canceled" } },
+    ServiceOrderStates: { CheckQueue: {}, OrderConfirm: {}, PreparingOrder: {}, ToCustomer: {} },
+  },
+  Order: { RejectReasons: {}, DeliveryStateCode: { SentOrder: "SentOrder" } },
 }));
 vi.mock("@selldone/core-js/enums/product/ProductType", () => ({
-  ProductType: { FILE: { code: "FILE" }, PHYSICAL: { code: "PHYSICAL" }, SUBSCRIPTION: { code: "SUBSCRIPTION" } },
+  ProductType: {
+    FILE: { code: "FILE" }, PHYSICAL: { code: "PHYSICAL" }, VIRTUAL: { code: "VIRTUAL" },
+    SUBSCRIPTION: { code: "SUBSCRIPTION" }, SERVICE: { code: "SERVICE" },
+  },
 }));
 vi.mock("@selldone/core-js/utils", () => ({ FileHelper: {} }));
 vi.mock("@selldone/core-js/helper/shop/ShopOptionsHelper", () => ({
@@ -39,6 +45,95 @@ import { StorefrontLocalStorages } from "@selldone/core-js/helper/local-storage/
 const orderId = 101;
 const paidCode = "synthetic-paid-order-code";
 const openCode = "synthetic-new-open-basket-code";
+
+describe("SERVICE order progress", () => {
+  function summary(items: { vendor_service_state?: string }[]) {
+    const page: any = {
+      basket: { type: "SERVICE", status: "Reserved", delivery_state: "CheckQueue", items },
+      $t: (key: string) => key,
+      shortDate: (date: string) => date,
+    };
+    for (const [key, get] of Object.entries(OrderPage.computed!)) {
+      Object.defineProperty(page, key, { get: get.bind(page) });
+    }
+    return page;
+  }
+
+  it("uses only a shared provider step and follows corrections without changing the order", () => {
+    const item = { vendor_service_state: "ToCustomer" };
+    const page = summary([item]);
+    expect(page.titleKey).toBe("global.commons.completed");
+    expect(page.steps.every((step: { done: boolean }) => step.done)).toBe(true);
+    item.vendor_service_state = "OrderConfirm";
+    expect(page.titleKey).toBe("order_page.hero.confirmed.title");
+    expect(page.steps.find((step: { current: boolean }) => step.current).code).toBe("OrderConfirm");
+    item.vendor_service_state = "CustomerNoShow";
+    expect(page.titleKey).toBe("order_page.service.no_show");
+    expect(page.lead).toBeNull();
+    expect(page.steps).toBeNull();
+    page.basket.items.push({ vendor_service_state: "PreparingOrder" });
+    expect(page.titleKey).toBe("order_page.service.title");
+    expect(page.steps).toBeNull();
+    page.basket.items[1] = {};
+    expect(page.titleKey).toBe("order_page.service.title");
+    expect(page.basket.delivery_state).toBe("CheckQueue");
+    page.basket.status = "Canceled";
+    expect(page.titleKey).toBe("order_page.hero.cancelled.title");
+  });
+
+  it("keeps a marketplace-completed service out of the vendor review queue", () => {
+    const page = summary([{ vendor_service_state: "CheckQueue" }]);
+    page.basket.delivery_state = "ToCustomer";
+    expect(page.titleKey).toBe("global.commons.completed");
+    expect(page.steps.every((step: { done: boolean }) => step.done)).toBe(true);
+  });
+
+  it("keeps other order types unchanged and suppresses payment retries during cash review", () => {
+    const page = summary([{ vendor_service_state: "OrderConfirm" }]);
+    page.basket.transactions_pending = [{ status: "RequireAction" }];
+    page.basket.bills = [{ status: "PENDING", cash_receipt_status: "pending" }];
+    expect(page.payTransaction).toBeNull();
+    expect(page.stage).toBe("confirmed");
+    page.basket.bills[0].cash_receipt_status = "declined";
+    expect(page.stage).toBe("pay");
+    page.basket.transactions_pending = [];
+    page.basket.type = "PHYSICAL";
+    expect(page.stage).toBe("review");
+  });
+
+  it("does not describe a confirmed unpriced booking as awaiting review", async () => {
+    const basket = reactive({
+      id: orderId, type: "SERVICE", status: "Reserved", delivery_state: "CheckQueue", price: 0,
+      items: [{ vendor_service_state: "OrderConfirm" }],
+    });
+    const app = createApp({
+      ...OrderPage,
+      created() {},
+      computed: { ...OrderPage.computed, history_list_page_name: () => "orders" },
+      data: () => ({ ...OrderPage.data!(), basket }),
+    });
+    Object.assign(app.config.globalProperties, {
+      $route: { params: { basket_id: orderId }, query: {} }, USER: () => null,
+      getBasketOrderCode: () => "SS-101", $t: (key: string) => key,
+    });
+    app.provide("$shop", {});
+    for (const component of ["VCard", "VIcon", "VBtn", "UPrice", "RouterLink", "RouterView"]) {
+      app.component(component, (_, { slots }) => h("div", slots.default?.()));
+    }
+    const host = document.createElement("div");
+    app.mount(host);
+    try {
+      expect(host.querySelector("h1")!.textContent).toBe("order_page.hero.confirmed.title");
+      expect(host.textContent).not.toContain("global.commons.waiting_review");
+      basket.items[0].vendor_service_state = "CustomerNoShow";
+      await nextTick();
+      expect(host.querySelector("h1")!.textContent).toBe("order_page.service.no_show");
+      expect(host.querySelector("ol")).toBeNull();
+    } finally {
+      app.unmount();
+    }
+  });
+});
 
 describe("FILE order guest download access", () => {
   let get: ReturnType<typeof vi.fn>;
@@ -186,9 +281,11 @@ describe("FILE order guest download access", () => {
     const app = createApp(OrderPage);
     app.config.globalProperties.$route = route;
     app.config.globalProperties.USER = () => null;
+    app.config.globalProperties.getBasketOrderCode = basket => String(basket.id);
+    app.config.globalProperties.setPageTitle = vi.fn();
     app.provide("$shop", { name: "synthetic-shop" });
     app.use(createI18n({ legacy: false, locale: "en", missingWarn: false }));
-    for (const component of ["VCard", "VIcon", "RouterLink", "RouterView"]) {
+    for (const component of ["VCard", "VIcon", "VBtn", "UPrice", "RouterLink", "RouterView"]) {
       app.component(component, (_, { slots }) => h("div", slots.default?.()));
     }
     app.mount(host);

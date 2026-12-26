@@ -91,16 +91,17 @@
                 )
               }}
             </template>
-            ·
-            <template v-if="awaitingQuote">{{
-              $t("global.commons.waiting_review")
-            }}</template>
-            <u-price v-else :amount="orderTotal" :currency="basket.currency" />
+            <template v-if="!awaitingQuote">
+              · <u-price :amount="orderTotal" :currency="basket.currency" />
+            </template>
+            <template v-else-if="!vendorService && !isCanceled">
+              · {{ $t("global.commons.waiting_review") }}
+            </template>
           </p>
           <h1 class="s-order-hero__title">
-            {{ $t(`order_page.hero.${stage}.title`) }}
+            {{ $t(titleKey) }}
           </h1>
-          <p class="s-order-hero__lead">
+          <p v-if="rejectReason || lead" class="s-order-hero__lead">
             {{ rejectReason || lead }}
           </p>
           <p v-if="rejectDeadline" class="s-order-hero__lead">
@@ -249,6 +250,7 @@ import SOrderChatWidget from "@selldone/components-vue/storefront/order/chat/wid
 import SShopShareOrderButton from "@selldone/components-vue/storefront/order/share-order/SShopShareOrderButton.vue";
 import UCountDown from "@selldone/components-vue/ui/count-down/UCountDown.vue";
 import { DateConverter } from "@selldone/core-js/helper/date/DateConverter";
+import { vendorServiceProgress } from "../../../components/orders/list/service-progress";
 
 // Progress node of each delivery state: existing step title and icon.
 const STEPS = {
@@ -392,18 +394,30 @@ export default {
     payTransaction() {
       if (this.isCanceled || this.basket.status === Basket.Status.Payed.code)
         return null;
+      if (this.basket.bills?.some(bill => bill.status === "PENDING" &&
+        (bill.cash_review_pending === true || bill.cash_receipt_status === "pending"))) return null;
       return this.basket.transactions_pending?.find(
         (it) =>
           it.status === "RequireAction" && !it.expired && !it.cod && !it.cash,
       );
     },
 
+    vendorService() {
+      return this.type?.code === ProductType.SERVICE.code ? vendorServiceProgress(this.basket) : null;
+    },
+
     stage() {
       if (this.isCanceled) return "cancelled";
       if (this.payTransaction) return "pay";
+      if (this.vendorService) return STEPS[this.vendorService.state]?.stage || "service";
       const stage = STEPS[this.basket.delivery_state]?.stage || "review";
       // A sent pickup order waits at the pickup point instead of travelling.
       return stage === "sent" && this.isPickup ? "pickup" : stage;
+    },
+
+    titleKey() {
+      if (this.vendorService && this.stage !== "pay") return this.vendorService.title;
+      return `order_page.hero.${this.stage}.title`;
     },
 
     isPickup() {
@@ -431,8 +445,9 @@ export default {
 
     /** Sentence under the status: a delivered order says when it arrived and how long returns stay open. */
     lead() {
+      if (this.stage === "service") return null;
       const key = `order_page.hero.${this.stage}.lead`;
-      if (this.stage !== "delivered" || !this.basket.delivery_at)
+      if (this.stage !== "delivered" || !this.basket.delivery_at || this.vendorService)
         return this.$t(key);
       const arrived = this.$t(key + "_dated", {
         date: this.getLocalTimeStringSmall(this.basket.delivery_at),
@@ -469,7 +484,8 @@ export default {
     steps() {
       if (!this.basket || !this.orders_states) return null;
       const codes = Object.keys(this.orders_states);
-      const current = codes.indexOf(this.basket.delivery_state);
+      const current = codes.indexOf(this.vendorService?.state || this.basket.delivery_state);
+      if (this.vendorService && current < 0) return null;
       const delivered = current === codes.length - 1;
       return codes.map((code, index) => {
         const done = delivered || index < current;
@@ -484,16 +500,18 @@ export default {
               ? this.basket.reject
                 ? "global.basket_delivery_state.rejected"
                 : "global.basket_status.canceled"
-              : this.isPickup && STEPS[code].stage === "sent"
-                ? "order_page.delivery.updates.ready"
-                : `global.basket_delivery_state.step_${STEPS[code].step}`,
+              : this.vendorService && code === "ToCustomer"
+                ? "global.commons.completed"
+                : this.isPickup && STEPS[code].stage === "sent"
+                  ? "order_page.delivery.updates.ready"
+                  : `global.basket_delivery_state.step_${STEPS[code].step}`,
           ),
           date: this.shortDate(
             index === 0
               ? this.basket.reserved_at
               : code === Order.DeliveryStateCode.SentOrder && index <= current
                 ? this.basket.transportation_order?.send_at
-                : delivered && index === current
+                : delivered && index === current && !this.vendorService
                   ? this.basket.delivery_at
                   : null,
           ),

@@ -21,14 +21,17 @@
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <s-shop-basket-items-list
-      v-if="basket"
+      v-if="basket?.items"
       :basket="basket"
       :items="basket.items"
     />
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Service > Tasks ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-    <s-shop-service-tasks :basket="basket" :items="basket.items">
-    </s-shop-service-tasks>
+    <s-shop-service-tasks
+      v-if="basket?.items"
+      :basket="basket"
+      :items="basket.items"
+    />
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
