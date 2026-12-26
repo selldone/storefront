@@ -775,6 +775,15 @@
                         @blur="saveGuestContact"
                       />
                     </template>
+                    <v-btn
+                      v-if="guest_service_save_failed && !business_vat_unsaved"
+                      class="mt-2"
+                      variant="text"
+                      color="primary"
+                      @click="setBasketConfig"
+                    >
+                      {{ $t("basket_page.business_vat.retry_save") }}
+                    </v-btn>
                   </template>
 
                 <div v-else class="widget-buttons">
@@ -875,7 +884,7 @@
                       color="var(--receipt-action)"
                       variant="elevated"
                       rounded
-                      :disabled="!can_pay || busy_bill || refreshing_price || enter_guest_email_error || checkout_config_busy || business_vat_unsaved"
+                      :disabled="!can_pay || busy_bill || refreshing_price || enter_guest_email_error || guest_service_save_failed || checkout_config_busy || business_vat_unsaved"
                       @click.stop="goToPaymentBasket(null)"
                     >
                       <span
@@ -927,7 +936,7 @@
                       color="var(--receipt-action)"
                       variant="elevated"
                       rounded
-                      :disabled="!can_pay || busy_bill || refreshing_price || enter_guest_email_error || checkout_config_busy || business_vat_unsaved"
+                      :disabled="!can_pay || busy_bill || refreshing_price || enter_guest_email_error || guest_service_save_failed || checkout_config_busy || business_vat_unsaved"
                       @click.stop="submitServiceOrder()"
                     >
                       <CircleCheck class="me-2" :size="18" aria-hidden="true" />
@@ -1536,8 +1545,11 @@ export default {
       return !this.user && this.has_guest_payment && this.isService && !this.has_delivery
         && !this.receiver_info?.address && this.bill?.vendor_service_guest_contact === true;
     },
-    enter_guest_email_error(){
-      return   !this.user &&  this.has_guest_payment && !this.guest_email // Guest email is required!
+    guest_service_save_failed() {
+      return this.isService && !this.user && this.has_guest_payment && this.config_save_error;
+    },
+    enter_guest_email_error() {
+      return !this.user && this.has_guest_payment && !this.guest_email?.trim();
     }
   },
 
@@ -1833,7 +1845,7 @@ export default {
     //―――――――――――――――――――――― Final Step > Go to payment (Physical, Virtual, File) ――――――――――――――――――――
 
     goToPaymentBasket(gateway) {
-      if (this.checkout_config_busy || this.business_vat_unsaved) return;
+      if (this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
       //―――――― 🎗️ Subscription ――――――
       // The payment process for subscription is different! We send permitted gateways from the backend.
       if (this.isSubscription) {
@@ -1900,7 +1912,17 @@ export default {
     //―――――――――――――――――――――― Final Step > Submit service order (No payment here) (Service) ――――――――――――――――――――
 
     submitServiceOrder() {
-      if (this.checkout_config_busy || this.business_vat_unsaved) return;
+      if (this.busy_submit || this.checkout_config_busy || this.business_vat_unsaved || this.guest_service_save_failed) return;
+      if (!this.user && !this.has_guest_payment) {
+        this.NeedLogin();
+        return;
+      }
+      if (this.enter_guest_email_error) return;
+      // The reservation reads the saved basket. A pending email edit is not part of the submit request.
+      if (!this.user && this.guest_email.trim() !== this.basket.guest_email) {
+        this.setBasketConfig();
+        return;
+      }
       this.busy_submit = true;
 
       axios
@@ -1929,8 +1951,8 @@ export default {
 
             this.fetchBasketAndShop();
             NotificationService.showSuccessAlert(
-              "Order submitted",
-              "Your order has been submitted successfully. We will send bill to you.",
+              this.$t("global.commons.success"),
+              this.$t("order_page.hero.review.title"),
             );
             this.$router.push({
               name: "MyServiceOrderInfoPage",

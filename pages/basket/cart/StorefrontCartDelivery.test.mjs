@@ -7,12 +7,12 @@ import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
 
 const resolve = createRequire(import.meta.url).resolve;
-function load(source, dependencies = {}) {
+function load(source, dependencies = {}, globals = {}) {
   const exports = {};
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
-  vm.runInNewContext(outputText, { exports, require: name => dependencies[name] ?? {} });
+  vm.runInNewContext(outputText, { exports, require: name => dependencies[name] ?? {}, ...globals });
   return exports;
 }
 
@@ -117,6 +117,79 @@ test("the guest can enter, edit, and clear contact details without changing deli
   assert.equal(basket.guest_email, "guest@example.test");
   assert.deepEqual(basket.billing, { name: "Billing only" });
   assert.deepEqual(basket.delivery_info, { pickup_address: { name: "Pickup only" } });
+});
+
+test("a service reservation waits for guest details to save and keeps the returned order in guest history", async () => {
+  const history = [], submitted = [], routes = [], receipts = [];
+  let online = false;
+  const { methods, computed } = load(page.descriptor.script.content, {
+    "@selldone/core-js/helper/local-storage/StorefrontLocalStorages": {
+      StorefrontLocalStorages: { AddCurrentGuestCodeToHistory: (...args) => history.push(args) },
+    },
+    "@selldone/components-vue/plugins/notification/NotificationService.ts": {
+      __esModule: true, default: { showLaravelError() {}, showSuccessAlert: (...args) => receipts.push(args) },
+    },
+  }, {
+    window: { XAPI: { PUT_SET_BASKET_CONFIG: () => "/config", POST_SUBMIT_SERVICE_BASKET: () => "/submit" } },
+    axios: {
+      async put(url, payload) {
+        if (!online) throw new Error("Offline");
+        return { data: payload };
+      },
+      async post(url, payload) {
+        submitted.push({ ...payload });
+        return { data: { basket_id: 7, code: "guest-fixture" } };
+      },
+    },
+  }).default;
+  const ctx = {
+    ...methods, type: "SERVICE", isService: true, has_guest_payment: true, USER: () => null,
+    $shop: { name: "fixture" }, basket: { id: 7, code: "guest-fixture", guest_email: "old@example.test" },
+    guest_email: "guest@example.test", guest_name: "Guest", guest_phone: "555-0100",
+    show_guest_service_contact: true, config_version: 0,
+    get guest_service_save_failed() { return computed.guest_service_save_failed.call(this); },
+    get enter_guest_email_error() { return computed.enter_guest_email_error.call(this); },
+    get checkout_config_busy() { return computed.checkout_config_busy.call(this); },
+    get receiver_info() { return this.basket.receiver_info; },
+    isObject: () => false, setBasketBill() {}, fetchBasketAndShop() {}, $t: key => key,
+    GetUserSelectedCurrency: () => ({ code: "USD" }), $router: { push: route => routes.push(route) },
+  };
+  ctx.saveGuestContact();
+  ctx.submitServiceOrder();
+  assert.equal(submitted.length, 0);
+  await ctx.saveBasketConfig();
+  assert.equal(ctx.guest_service_save_failed, true);
+  ctx.submitServiceOrder();
+  assert.equal(submitted.length, 0);
+  online = true;
+  ctx.setBasketConfig();
+  await ctx.saveBasketConfig();
+  assert.equal(ctx.guest_service_save_failed, false);
+  assert.equal(ctx.basket.guest_email, "guest@example.test");
+  assert.equal(ctx.basket.receiver_info.phone, "555-0100");
+  ctx.submitServiceOrder();
+  ctx.submitServiceOrder();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(submitted, [{ code: "guest-fixture", currency: "USD", selected_variant_id: null }]);
+  assert.deepEqual(history, [["SERVICE", 7, "guest-fixture"]]);
+  assert.deepEqual(receipts, [["global.commons.success", "order_page.hero.review.title"]]);
+  assert.equal(routes[0].name, "MyServiceOrderInfoPage");
+  assert.equal(routes[0].params.basket_id, 7);
+});
+
+test("service checkout requires sign-in outside guest mode and saves a changed email before submitting", () => {
+  const requests = [];
+  const ctx = {
+    ...component.methods, NeedLogin: () => requests.push("login"), setBasketConfig: () => requests.push("save"),
+    basket: { guest_email: "old@example.test" }, guest_email: "   ",
+    get enter_guest_email_error() { return component.computed.enter_guest_email_error.call(this); },
+  };
+  ctx.submitServiceOrder();
+  ctx.has_guest_payment = true;
+  ctx.submitServiceOrder();
+  ctx.guest_email = "new@example.test";
+  ctx.submitServiceOrder();
+  assert.deepEqual(requests, ["login", "save"]);
 });
 
 test("only confirming a switch to delivery clears the store pickup", () => {
