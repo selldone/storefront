@@ -38,9 +38,6 @@ import "@fortawesome/fontawesome-free/css/all.css"; // Ensure your project is ca
 import "@selldone/components-vue/style/fonts/material-design-fonts/material-design-icons.scss"; // Ensure your project is capable of handling css files
 import "@selldone/components-vue/style/fonts/lang/fa/lang-fa-iransans.css";
 import { PageHyper } from "@selldone/page-builder/PageHyperService.ts";
-import {SetupPageBuilder} from "@selldone/page-builder/page-builder.ts";
-import {SetupService} from "@selldone/core-js/server";
-import {Shop} from "@selldone/core-js/models";
 
 const vuetify = VuetifyInstance(i18n);
 
@@ -139,20 +136,8 @@ app.use(store);
 app.use(vuetify);
 
 //――――――――――――――――――――――――― Page Builder ―――――――――――――――――――――――――
-const $PageHyper=PageHyper(app, { mode: "view" });
-
-function isNumericNumber(value) {
-  return typeof value === "string" && /^\d+$/.test(value.trim());
-}
-
-const CUSTOM_HOME = SetupService.GetMetaValue("custom-home") as Shop.Home;
-
-if(CUSTOM_HOME && isNumericNumber(CUSTOM_HOME) && !window.location.pathname?.includes("/product/")/*Fast load product page!*/){
-  SetupPageBuilder(app, { mode: "view" });
-  $PageHyper.isInitialized.value = true;
-  console.log("⚡ Turbo loading landing page.")
-}
-
+// LPageViewer initializes the builder when a route actually renders page content.
+PageHyper(app, { mode: "view" });
 
 // Mount the application
 const storefrontVueApp = app.mount("#app");

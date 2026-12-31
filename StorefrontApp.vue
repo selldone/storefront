@@ -74,12 +74,12 @@
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Private / Restricted Shop ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
     <s-access-private-check v-else></s-access-private-check>
 
-    <template v-if="delay_loaded">
-      <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Campaign banner ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
-      <Teleport to="#banners-placeholder">
-        <s-campaign-banner />
-      </Teleport>
+    <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Campaign banner ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
+    <Teleport to="#banners-placeholder">
+      <s-campaign-banner />
+    </Teleport>
 
+    <template v-if="delay_loaded">
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Social links (Floating) ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
       <s-storefront-social-buttons
         active-only
@@ -91,7 +91,9 @@
       <s-storefront-master-payment-dialog />
 
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Products Comparison ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
-      <s-comparison-button v-if="has_comparison" />
+      <s-comparison-button
+        v-if="has_comparison && $store.getters.getProductsComparison?.length"
+      />
 
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Notifications (Small bottom-Right) ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
       <u-notification-side />
@@ -132,6 +134,7 @@
 import { debounce, delay } from "lodash-es";
 import { FirebaseNotificationCategories } from "@selldone/core-js/enums/push-notification/FirebaseNotificationCategories";
 import { Language } from "@selldone/core-js/enums/language/Language";
+import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
 import { SetupService } from "@selldone/core-js/server/SetupService";
 import { FontHelper } from "@selldone/core-js/helper/font/FontHelper";
 import { ShopRestriction } from "@selldone/core-js/enums/shop/options/ShopRestriction";
@@ -146,6 +149,7 @@ import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import SAccessPrivateCheck from "@selldone/components-vue/storefront/access/private/check/SAccessPrivateCheck.vue";
 import SStorefrontNeedLoginDialog from "@selldone/components-vue/storefront/login/SStorefrontNeedLoginDialog.vue";
+import SCampaignBanner from "@selldone/components-vue/storefront/campaign/banner/SCampaignBanner.vue";
 
 export default {
   name: "StorefrontApp",
@@ -204,12 +208,7 @@ export default {
       () => import("@selldone/components-vue/ui/map/dialog/UMapDialog.vue"),
     ),
 
-    SCampaignBanner: defineAsyncComponent(
-      () =>
-        import(
-          "@selldone/components-vue/storefront/campaign/banner/SCampaignBanner.vue"
-        ),
-    ),
+    SCampaignBanner,
     SStorefrontSocialButtons: defineAsyncComponent(
       () =>
         import(
@@ -402,8 +401,14 @@ export default {
     if (
       SetupService.GetInitialLanguage() /*Serverside set initial language*/ &&
       !window.$storefront.database.language.getLanguage() /*User not set any language locally*/
-    )
-      this.setCurrentLanguage(SetupService.GetInitialLanguage());
+    ) {
+      const initial_language = SetupService.GetInitialLanguage();
+      // 🞧 Header: Language. Set it first: without it setCurrentLanguage sees a changed language and fetches the shop a
+      // second time, which counts one popup view twice.
+      window.axios.defaults.headers.common["X-Localization"] =
+        Language[initial_language]?.code;
+      this.setCurrentLanguage(initial_language);
+    }
 
     //this.$vuetify.locale.isRtl = this.getCurrentLanguage().dir === "rtl";
 
@@ -486,12 +491,15 @@ export default {
 
       this.$store.commit("setShop", window.shop);
       // 🞧 Header: Language (Important to load content - product article - in selected language) ASAP!
-      const local_save_lang =
-        window.$storefront.database.language.getLanguage();
+      // Choose as fetchBasketAndShop does (saved language only if the shop offers it). Another choice here makes it
+      // fetch the shop a second time.
+      const saved_language =
+        window.$storefront.database.language.getLanguage()?.code;
 
-      window.axios.defaults.headers.common["X-Localization"] = local_save_lang
-        ? local_save_lang.code /*user selected language*/
-        : this.shop.language /*shop default language*/;
+      window.axios.defaults.headers.common["X-Localization"] =
+        ShopOptionsHelper.GetLanguages(window.shop).includes(saved_language)
+          ? saved_language /*user selected language*/
+          : this.shop.language /*shop default language*/;
     }
 
     this.fetchBasketAndShop();

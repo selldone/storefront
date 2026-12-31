@@ -40,6 +40,9 @@
       :flat="isMobile"
       class="s--shop-card s--shadow-no-padding -hide1720 pb-16"
     >
+      <h1 v-if="!vendor_id && !seoListing?.parent?.page" class="d-sr-only">
+        {{ seoListing?.parent?.title || $store.getters.getShop?.title }}
+      </h1>
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Top Shop Menu ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
       <div
         :class="{

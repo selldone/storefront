@@ -228,14 +228,11 @@ export class StorefrontSeo {
       collection.mainEntity = { "@type": "ItemList", itemListElement: items };
     const graph = [collection];
     if (categoryTitle && (category?.name || category?.id)) {
-      const home = document.head.querySelector<HTMLMetaElement>(
-        'meta[name="custom-home"]',
-      )?.content;
       this.addBreadcrumb(
         graph,
         shop,
         this.categoryCrumbs(category, shop),
-        home && home !== "shop" ? "/shop" : "/",
+        "/shop",
       );
     }
     this.apply(
@@ -598,7 +595,18 @@ export class StorefrontSeo {
     ) {
       path = path.slice(this.canonicalPrefix.length);
     }
-    return `${base.replace(/\/$/, "")}/${path.replace(/^\/+/, "").split(/[?#]/)[0]}`;
+    const root = base.replace(/\/$/, "");
+    const relative = path.replace(/^\/+/, "").split(/[?#]/)[0];
+    if (!relative || relative === "shop" || relative === "shop/") {
+      const home = document.head.querySelector<HTMLMetaElement>(
+        'meta[name="custom-home"]',
+      );
+      const isCatalogHome = !home?.content || home.content === "shop";
+      if (!relative && !isCatalogHome) return root;
+      const catalog = home?.dataset.catalogPath || (isCatalogHome ? "/" : "/shop");
+      return catalog === "/shop" ? `${root}/shop` : root;
+    }
+    return `${root}/${relative}`;
   }
 
   private static productUrl(product: SeoProduct, shop: Partial<Shop>): string {

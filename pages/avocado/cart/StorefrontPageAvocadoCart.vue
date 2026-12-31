@@ -55,8 +55,11 @@
             <s-order-delivery-status-stepper
               :state="avocado.delivery_state"
               :states="deliveryStates"
+              :rejected="!!avocado.reject"
+              :size="16"
+              :color="ThemeColorDeepDark"
               class="mx-auto fadeInUp"
-              style="min-width: 250px; width: 20%"
+              style="min-width: 250px; width: 330px; max-width: 100%"
             />
             <v-progress-linear
               v-if="avocado.progress"
@@ -268,11 +271,12 @@ import SShopAvocadoCustomerOrderItems from "@selldone/components-vue/storefront/
 import { Avocado, AvocadoItem, Basket } from "@selldone/core-js";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
+import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import MapMixin from "@selldone/components-vue/mixin/map/MapMixin.ts";
 
 export default {
   name: "StorefrontPageAvocadoCart",
-  mixins: [DateMixin, MapMixin],
+  mixins: [DateMixin, MapMixin, TemplateMixin],
 
   components: {
     ULoadingEllipsis,

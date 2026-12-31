@@ -436,6 +436,7 @@ export default {
 
     titleKey() {
       if (this.vendorService && this.stage !== "pay") return this.vendorService.title;
+      if (this.type?.code === ProductType.SERVICE.code && this.stage === "delivered") return "global.commons.completed";
       return `order_page.hero.${this.stage}.title`;
     },
 
@@ -466,7 +467,7 @@ export default {
     lead() {
       if (this.stage === "service") return null;
       const key = `order_page.hero.${this.stage}.lead`;
-      if (this.stage !== "delivered" || !this.basket.delivery_at || this.vendorService)
+      if (this.stage !== "delivered" || !this.basket.delivery_at || this.type?.code === ProductType.SERVICE.code)
         return this.$t(key);
       const arrived = this.$t(key + "_dated", {
         date: this.getLocalTimeStringSmall(this.basket.delivery_at),
@@ -519,7 +520,7 @@ export default {
               ? this.basket.reject
                 ? "global.basket_delivery_state.rejected"
                 : "global.basket_status.canceled"
-              : this.vendorService && code === "ToCustomer"
+              : this.type.code === ProductType.SERVICE.code && code === "ToCustomer"
                 ? "global.commons.completed"
                 : this.isPickup && STEPS[code].stage === "sent"
                   ? "order_page.delivery.updates.ready"

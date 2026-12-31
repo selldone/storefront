@@ -26,10 +26,11 @@ import {StorefrontSeo} from "../helpers/StorefrontSeo";
 //――――――――――――――――――――――――― Layout ―――――――――――――――――――――――――
 
 import StorefrontLayout from "../layouts/StorefrontLayout.vue";
-//const StorefrontPageLanding = () => import( "@app-storefront/pages/landing/StorefrontPageLanding.vue");
-import StorefrontPageLanding from "@app-storefront/pages/landing/StorefrontPageLanding.vue";
+const StorefrontPageLanding = () =>
+    import("@app-storefront/pages/landing/StorefrontPageLanding.vue");
 
-import StorefrontPageLogin from "@app-storefront/pages/login/StorefrontPageLogin.vue";
+const StorefrontPageLogin = () =>
+    import("@app-storefront/pages/login/StorefrontPageLogin.vue");
 //――――――――――――――――――――――――― Shop ―――――――――――――――――――――――――
 const StorefrontPageProducts = () =>
     import( "../pages/products/StorefrontPageProducts.vue");

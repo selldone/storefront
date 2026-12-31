@@ -43,6 +43,9 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import { ListingCompareStore } from "@selldone/components-vue/storefront/listing/compare/ListingCompareStore.ts";
 import {StorefrontSeo} from "../helpers/StorefrontSeo";
 
+/** The server has counted this page load as a visit. Every later load of the shop only refreshes its data. */
+let visit_counted = false;
+
 const StorefrontMixin = defineComponent({
   data() {
     return {
@@ -136,12 +139,13 @@ const StorefrontMixin = defineComponent({
 
       const IS_CHANGED_LANGUAGE =
         window.axios.defaults.headers.common["X-Localization"] !==
-        window.$language.locale;
+        window.$language.code;
 
       // 🞧 Header: Language
       // Set the X-Localization header for all axios requests to the current language.
+      // Translations are stored by code: `zh-tw` has the locale `zh`, which is another language there.
       window.axios.defaults.headers.common["X-Localization"] =
-        window.$language.locale;
+        window.$language.code;
 
       // Load the language pack asynchronously.
       await loadLanguageAsyncShop(locale, () => {
@@ -463,8 +467,13 @@ const StorefrontMixin = defineComponent({
     fetchBasketAndShop() {
       this.$store.commit("setBusyShop", true);
 
+      // A sign-in, another language or a changed basket is not a new visit. Nor is the way back from the sign-in page.
+      const refresh =
+        visit_counted ||
+        !!(window.SelldoneUser && sessionStorage.getItem("after-login-path"));
+
       return window.$storefront.shop
-        .fetchShop()
+        .fetchShop(refresh)
         .then(
           ({
             shop,
@@ -475,6 +484,11 @@ const StorefrontMixin = defineComponent({
             orders_state,
             seen_pops,
           }) => {
+            visit_counted = true;
+
+            // A refresh brings only a popup the visitor has not seen, so keep the one on screen.
+            shop.popup ??= window.shop?.popup;
+
             // 🧿 Auto fix Shop:
             StorefrontShopHealthCheck.Check(this.$router, shop);
             window.shop = shop;
@@ -574,12 +588,15 @@ const StorefrontMixin = defineComponent({
 
             // Popup: We save seen_pops in localstorage (Client) and send in the header request
             if (seen_pops) {
+              const value = JSON.stringify(seen_pops);
               localStorage.setItem(
                 StorefrontLocalStorages.GetSeenPopups(
                   this.$localstorage_base_path(),
                 ),
-                JSON.stringify(seen_pops),
+                value,
               );
+              // 🞧 Header: Seen popups, so a refresh does not bring the same popup again:
+              window.axios.defaults.headers.common["S-Pops"] = value;
             }
           },
         )

@@ -172,6 +172,7 @@
         v-if="notification"
         v-model="show_notification"
         :notification="notification"
+        :campaign-id="campaign.id"
         :page-name="banner ? banner.page_name : null"
       ></s-storefront-campaign-notification>
 
@@ -179,7 +180,7 @@
       <!-- Storefront chat box. -->
       <s-contacts-popup
         v-if="show_support_chat && has_support"
-        :bottom="isMobile ? 96 : 12"
+        :bottom="isMobile ? 96 : 24"
         class="zoomIn"
       ></s-contacts-popup>
     </template>
@@ -458,9 +459,10 @@ export default {
    */
 
   created() {
+    // An answer by email links to its conversation, which opens at once.
     setTimeout(() => {
       this.elapsed_support_delay = true;
-    }, 10000);
+    }, this.$route.query.chat ? 0 : 10000);
   },
   /**
    * ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓

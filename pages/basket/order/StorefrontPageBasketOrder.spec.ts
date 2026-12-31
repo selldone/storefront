@@ -88,6 +88,14 @@ describe("SERVICE order progress", () => {
     expect(page.steps.every((step: { done: boolean }) => step.done)).toBe(true);
   });
 
+  it("shows a service completion date without parcel delivery wording", () => {
+    const page = summary([{}]);
+    Object.assign(page.basket, { delivery_state: "ToCustomer", delivery_at: "2027-01-02T10:00:00Z" });
+    expect(page.titleKey).toBe("global.commons.completed");
+    expect(page.lead).toBe("order_page.hero.delivered.lead");
+    expect(page.steps.at(-1)).toMatchObject({ title: "global.commons.completed", date: page.basket.delivery_at });
+  });
+
   it("waits for confirmation, then offers only the outstanding reservation balance", () => {
     const page = summary([{}]);
     const deposit = { paid: true, settled: false, amount: 20, remaining: 75, bill_id: null as number | null };

@@ -23,7 +23,7 @@
 </template>
 
 <script lang="ts">
-import LandingRender from "@selldone/page-builder/LandingRender.vue";
+import { LandingRender } from "@selldone/page-builder";
 import {StorefrontSeo} from "../../helpers/StorefrontSeo";
 
 export default {

@@ -8,6 +8,9 @@ import CoreMixin from "@selldone/components-vue/mixin/CoreMixin";
 import CopyDirective from "@selldone/components-vue/directives/copy/CopyDirective";
 import en from "@selldone/translate/shop/en";
 import global from "@selldone/translate/global/en";
+import fa from "@selldone/translate/shop/fa";
+import globalFa from "@selldone/translate/global/fa";
+import Delivery from "@selldone/components-vue/storefront/order/delivery/SShopCustomerDeliveryInfoWidget.vue";
 import Dashboard from "./physical/dashbaord/StorefrontPageBasketOrderPhysicalDashboard.vue";
 
 const blank = vi.hoisted(() => ({ default: { render: () => null } }));
@@ -85,7 +88,7 @@ describe("shipping packages on a customer's physical order", () => {
     };
   }
 
-  async function render(basket: object, billingSlot?: string) {
+  async function render(basket: Record<string, unknown>, billingSlot?: string, locale = "en") {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal("$storefront", { routes: { HISTORY_ORDERS_PHYSICAL: "orders" } });
     vi.stubGlobal("CUSTOME_TEMPLATE", { color_dark: "#20242b" });
@@ -98,13 +101,14 @@ describe("shipping packages on a customer's physical order", () => {
     // The order page keeps a place for the billing card in its side column.
     if (billingSlot) host.appendChild(document.createElement("aside")).id = billingSlot;
     document.body.append(host);
-    app = createApp({ render: () => h(Dashboard, { basket }) });
+    app = createApp({ render: () => h(basket.type === "SERVICE" ? Delivery : Dashboard, { basket }) });
     const shop = { name: "sample", options: [], theme: {}, gateways: [] };
     app.provide("$shop", shop);
     if (billingSlot) app.provide("orderBillingSlot", "#" + billingSlot);
     app.config.globalProperties.getShop = () => shop;
     app.use(createVuetify({ components }));
-    app.use(createI18n({ legacy: false, locale: "en", messages: { en: { ...en, global } } }));
+    app.use(createI18n({ legacy: false, locale, fallbackLocale: "en", missingWarn: false, fallbackWarn: false,
+      messages: { en: { ...en, global }, fa: { ...fa, global: globalFa } } }));
     app.mixin({ methods: CoreMixin.methods });
     app.config.globalProperties.window = window;
     app.config.globalProperties.$localstorage_base_path = () => "shop/@sample/";
@@ -114,6 +118,19 @@ describe("shipping packages on a customer's physical order", () => {
     app.mount(root);
     await nextTick();
   }
+
+  it.each(["en", "fa", "de"])("shows a service contact, address and note without shipping labels in %s", async locale => {
+    await render({
+      id: 21, type: "SERVICE", status: "Payed", delivery_state: "ToCustomer", items: [],
+      receiver_info: { full_name: "Sample Buyer", address: destination, message: "<em>Suite 2</em>" },
+    }, undefined, locale);
+    const text = host.querySelector(".s--shop-customer-delivery-info-widget")!.textContent;
+    const labels = (locale === "fa" ? globalFa : global).commons;
+    for (const value of [labels.completed, labels.address, labels.note, "Sample Buyer", destination, "<em>Suite 2</em>"])
+      expect(text).toContain(value);
+    expect(text).not.toContain(labels.shipping_address);
+    expect(host.querySelector("em, .s-order-delivery__done")).toBeNull();
+  });
 
   it("shows billing details as their own card in the place the order page provides", async () => {
     await render({

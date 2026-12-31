@@ -22,13 +22,12 @@
 </template>
 
 <script lang="ts">
-import LandingRender from "@selldone/page-builder/LandingRender.vue";
 import SShopLogin from "@selldone/components-vue/storefront/login/SShopLogin.vue";
 import {StorefrontRoutesName} from "@selldone/core-js/enums/route/StorefrontRoutesName.ts";
 
 export default {
   name: "StorefrontPageLogin",
-  components: {SShopLogin, LandingRender },
+  components: {SShopLogin},
 
   computed: {
 user(){

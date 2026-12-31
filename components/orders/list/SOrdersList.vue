@@ -157,17 +157,16 @@
 
       <template v-if="!isPos" v-slot:item.delivery_state="{ item }">
         <div class="min-width-250">
-          <p v-if="item.reject" class="m-0 text-danger font-weight-bold">
-            {{ $t("history_orders_physical.rejected") }}
-            <i class="fas fa-exclamation" />
-          </p>
-          <div v-else class="m-0 pt-2">
+          <div class="m-0 pt-2">
             <s-order-delivery-status-stepper
-              v-if="!vendorServices[item.id] || orders_states[vendorServices[item.id].state]"
+              v-if="item.reject || !vendorServices[item.id] || orders_states[vendorServices[item.id].state]"
               :has-subscription="isSubscription"
               :is-subscribed="item.status === 'Payed'"
               :state="vendorServices[item.id]?.state || item.delivery_state"
               :states="orders_states"
+              :rejected="!!item.reject"
+              :color="ThemeColorDeepDark"
+              :modern-final-tooltip="false"
               class="my-1"
               @mouseEnterToCustomer="(n) => setActivator(n, item)"
             />
@@ -175,12 +174,12 @@
             <div
               class="py-1 small min-width-200 d-flex align-center justify-center"
             >
-              <span class="text-muted">
-                {{ vendorServices[item.id] ? $t(vendorServices[item.id].title) : getDeliveryStateString(item.delivery_state) }}
+              <span v-if="vendorServices[item.id]" class="text-muted">
+                {{ $t(vendorServices[item.id].title) }}
               </span>
               <template v-if="item.receiver_info">
-                <span class="dashed-flex-space"></span>
-                <div class="ps-1">
+                <span v-if="vendorServices[item.id]" class="dashed-flex-space"></span>
+                <div :class="vendorServices[item.id] ? 'ps-1' : 'me-auto'">
                   <flag
                     :iso="item.receiver_info.country"
                     :squared="false"
@@ -265,12 +264,13 @@ import { Avocado, Basket } from "@selldone/core-js";
 import SOrderChatMessage from "@selldone/components-vue/storefront/order/chat/message/SOrderChatMessage.vue";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
+import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import OrderMixin from "@selldone/components-vue/mixin/order/OrderMixin.ts";
 import { vendorServiceProgress } from "./service-progress";
 
 export default {
   name: "SOrdersList",
-  mixins: [RouteMixin, DateMixin, OrderMixin],
+  mixins: [RouteMixin, DateMixin, OrderMixin, TemplateMixin],
 
   components: {
     UOrderPageSize,

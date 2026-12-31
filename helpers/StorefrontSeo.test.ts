@@ -203,6 +203,38 @@ describe("Storefront server SEO preservation", () => {
 });
 
 describe("Storefront dynamic metadata and JSON-LD", () => {
+  it.each([
+    ["shop", "https://example.test/@test-shop"],
+    ["42", "https://example.test/@test-shop/shop"],
+  ])("canonicalizes the catalog for home %s without losing the store prefix", async (home, url) => {
+    document.head.insertAdjacentHTML("beforeend",
+      `<meta name="shop-prefix-address" content="/@test-shop"><meta name="custom-home" content="${home}">`);
+    document.head.querySelector('link[rel="canonical"]')!.setAttribute("href", "https://example.test/@test-shop");
+    await router.push("/");
+    await router.push("/shop?sort=newest#results");
+    seo.updateProducts({ products: [product] }, shop, seo.captureNavigation());
+    expect(document.head.querySelector('link[rel="canonical"]')!.getAttribute("href")).toBe(url);
+    expect(meta('meta[property="og:url"]')).toBe(url);
+    expect(clientNodes()[0].url).toBe(url);
+  });
+
+  it.each([
+    ["shop", "/shop", "https://primary.test/shop"],
+    ["42", "/", "https://primary.test"],
+  ])("keeps the primary catalog URL on a domain with home %s", async (home, path, expected) => {
+    document.head.insertAdjacentHTML("beforeend",
+      `<meta name="custom-home" content="${home}" data-catalog-path="${path}">`);
+    document.head.querySelector('link[rel="canonical"]')!.setAttribute("href", "https://primary.test/info");
+    await router.push("/info");
+    await router.push("/shop");
+    seo.updateProducts({ products: [product] }, shop, seo.captureNavigation());
+    expect(clientNodes()[0].url).toBe(expected);
+    await router.push("/tea-category");
+    seo.updateProducts({ parent: { name: "tea", title: "Tea" } }, shop, seo.captureNavigation());
+    const trail = clientNodes().find((node) => node["@type"] === "BreadcrumbList");
+    expect(trail!.itemListElement[0].item).toBe(expected);
+  });
+
   it("uses category search copy for the head and the catalog name for breadcrumbs", async () => {
     await router.push("/");
     await router.push("/audio-category");
