@@ -73,8 +73,7 @@ export default ({mode}: any) => {
     plugins: [
       vue(),
       vuetify({
-        // Page Builder resolves Vuetify components dynamically.
-        autoImport: false,
+        autoImport: { labs: true },
         styles: {
           configFile: path.join(
             resolveSelldoneModule("@selldone/components-vue", "components"),

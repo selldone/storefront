@@ -441,7 +441,7 @@ const routes: IVueRoute[] = [
 
       // ▶ ▶ ⬬⬬⬬⬬⬬⬬⬬⬬ product Page ⬬⬬⬬⬬⬬⬬⬬⬬
       {
-        path: "product/:product_id",
+        path: ":product_language([a-z]{2,3}|zh-tw)?/product/:product_id",
         name: StorefrontRoutesName.PRODUCT_PAGE,
         component: StorefrontPageProduct,
         meta: {
@@ -1069,6 +1069,12 @@ router.afterEach((to, from, failure) => {
 
   // Initial resolution (including redirects) and failed navigations preserve SSR SEO.
   if (!StorefrontSeo.onNavigation(to, from, failure)) return;
+
+  // A history navigation into a translated URL must recheck that it is still published.
+  if (to.params.product_language) {
+    window.location.reload();
+    return;
+  }
 
   StorefrontSeo.updateRoute(
     store.getters.getShop,

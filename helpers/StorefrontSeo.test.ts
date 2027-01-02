@@ -102,6 +102,27 @@ beforeEach(async () => {
 });
 
 describe("Storefront server SEO preservation", () => {
+  it.each(["", "/@test-shop"])("keeps exact published language links for the initial product on %s only", async prefix => {
+    window.history.replaceState(null, "", prefix + "/de/product/2-headphones?variant=1");
+    document.head.insertAdjacentHTML("beforeend", `
+      <meta name="initial-language" content="de" data-product-language>
+      <link rel="alternate" hreflang="en" href="https://example.test${prefix}/product/2-headphones">
+      <link rel="alternate" hreflang="zh-TW" href="https://example.test${prefix}/zh-tw/product/2-headphones">
+      <link rel="alternate" hreflang="it" href="https://example.test${prefix}/it/product/3-other">
+      <link rel="alternate" type="application/rss+xml" href="/rss/products">`);
+    await router.push("/de/product/2-headphones");
+    await router.replace("/de/product/2-headphones?variant=1");
+    expect(seo.productLanguage()).toBe("de");
+    expect(seo.productLanguagePath("en")).toBe(prefix + "/product/2-headphones?variant=1");
+    expect(seo.productLanguagePath("zh-tw")).toBe(prefix + "/zh-tw/product/2-headphones?variant=1");
+    expect(seo.productLanguagePath("fa")).toBeNull();
+    expect(seo.productLanguagePath("it")).toBeNull();
+    await router.push("/shop");
+    expect(seo.productLanguage()).toBeUndefined();
+    expect(document.querySelector("link[hreflang]")).toBeNull();
+    expect(document.querySelector('link[type="application/rss+xml"]')).not.toBeNull();
+  });
+
   it("makes no head mutations or cleanup for any initial preload, cache or delayed page API", async () => {
     const original = document.head.innerHTML;
     const mutations: MutationRecord[] = [];
@@ -203,6 +224,20 @@ describe("Storefront server SEO preservation", () => {
 });
 
 describe("Storefront dynamic metadata and JSON-LD", () => {
+  it("uses a reviewed category preference only for its canonical and keeps the shop origin", async () => {
+    await router.push("/");
+    document.head.insertAdjacentHTML("beforeend", `<meta name="shop-canonical-categories" content='{"tea":"green-tea","coffee":"//outside.test"}'>`);
+    for (const name of ["tea", "coffee", "drinks"]) {
+      await router.push("/" + name + "-category");
+      seo.updateProducts({parent: {...category, name}}, shop, seo.captureNavigation());
+      const current = "https://example.test/" + name + "-category";
+      expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href"))
+        .toBe(name === "tea" ? "https://example.test/green-tea-category" : current);
+      expect(meta('meta[property="og:url"]')).toBe(current);
+      expect(clientNodes().find(node => node["@type"] === "CollectionPage")?.url).toBe(current);
+    }
+  });
+
   it.each([
     ["shop", "https://example.test/@test-shop"],
     ["42", "https://example.test/@test-shop/shop"],

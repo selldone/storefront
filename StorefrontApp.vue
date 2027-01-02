@@ -142,6 +142,7 @@ import { ShopRestriction } from "@selldone/core-js/enums/shop/options/ShopRestri
 import { EventBus, EventName } from "@selldone/components-vue/utils/events/EventBus.ts";
 import ScrollHelper from "@selldone/core-js/utils/scroll/ScrollHelper";
 import { StorefrontShopHealthCheck } from "@app-storefront/helpers/StorefrontShopHealthCheck";
+import { StorefrontSeo } from "./helpers/StorefrontSeo";
 import { computed, defineAsyncComponent } from "vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin";
 
@@ -397,10 +398,11 @@ export default {
     document.dispatchEvent(event); // Dispatch the event.
   },
   created() {
+    const productLanguage = StorefrontSeo.productLanguage();
     // Set initial language by meta tags: (Better user experience)
     if (
       SetupService.GetInitialLanguage() /*Serverside set initial language*/ &&
-      !window.$storefront.database.language.getLanguage() /*User not set any language locally*/
+      (productLanguage || !window.$storefront.database.language.getLanguage())
     ) {
       const initial_language = SetupService.GetInitialLanguage();
       // 🞧 Header: Language. Set it first: without it setCurrentLanguage sees a changed language and fetches the shop a
@@ -497,9 +499,9 @@ export default {
         window.$storefront.database.language.getLanguage()?.code;
 
       window.axios.defaults.headers.common["X-Localization"] =
-        ShopOptionsHelper.GetLanguages(window.shop).includes(saved_language)
+        productLanguage || (ShopOptionsHelper.GetLanguages(window.shop).includes(saved_language)
           ? saved_language /*user selected language*/
-          : this.shop.language /*shop default language*/;
+          : this.shop.language /*shop default language*/);
     }
 
     this.fetchBasketAndShop();

@@ -212,7 +212,7 @@ import SProductSubscriptionMembership from "@selldone/components-vue/storefront/
 import SProductOffers from "@selldone/components-vue/storefront/product/offers/SProductOffers.vue";
 import SProductCrossSells from "@selldone/components-vue/storefront/product/cross-sells/SProductCrossSells.vue";
 import ProductSection from "@selldone/core-js/enums/product/ProductSection";
-import { Article } from "@selldone/core-js";
+import { Article } from "@selldone/core-js/models/article/article.model";
 import { computed } from "vue";
 import SProductBreadcrumb from "@selldone/components-vue/storefront/product/breadcrumb/SProductBreadcrumb.vue";
 import SProductAdminButton from "@selldone/components-vue/storefront/product/admin/button/SProductAdminButton.vue";

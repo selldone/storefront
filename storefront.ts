@@ -28,7 +28,16 @@ import {
 import {StorefrontSDK} from "@selldone/sdk-storefront";
 import StorefrontMixin from "./mixin/StorefrontMixin";
 import {CapiCommunity} from "@selldone/sdk-community"; // Register the service worker.
-import {VuetifyInstance} from "@selldone/components-vue/plugins/vuetify/vuetify";
+import {createSelldoneVuetify} from "@selldone/components-vue/plugins/vuetify/createSelldoneVuetify";
+import { VBottomSheet } from "vuetify/components/VBottomSheet";
+import { VBtn } from "vuetify/components/VBtn";
+import { VChip } from "vuetify/components/VChip";
+import { VCombobox } from "vuetify/components/VCombobox";
+import { VCol } from "vuetify/components/VGrid";
+import { VMenu } from "vuetify/components/VMenu";
+import { VTextField } from "vuetify/components/VTextField";
+import { VTimeline } from "vuetify/components/VTimeline";
+import { VTooltip } from "vuetify/components/VTooltip";
 //█████████████████████████████████████████████████████████████
 //―――――――――――― Selldone® Components ――――――――――――
 //█████████████████████████████████████████████████████████████
@@ -39,7 +48,10 @@ import "@selldone/components-vue/style/fonts/material-design-fonts/material-desi
 import "@selldone/components-vue/style/fonts/lang/fa/lang-fa-iransans.css";
 import { PageHyper } from "@selldone/page-builder/PageHyperService.ts";
 
-const vuetify = VuetifyInstance(i18n);
+// Static tags are auto-imported. These are also used by name in <component :is>.
+const vuetify = createSelldoneVuetify(i18n, {
+  VBottomSheet, VBtn, VChip, VCol, VCombobox, VMenu, VTextField, VTimeline, VTooltip,
+});
 
 //█████████████████████████████████████████████████████████████
 //―――――――――――――― Global Types ―――――――――――――――

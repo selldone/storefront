@@ -40,6 +40,34 @@ export class StorefrontSeo {
   private static canonicalPrefix = "";
   private static page: SeoPage | null = null;
 
+  static productLanguage(): string | undefined {
+    return document.head.querySelector<HTMLMetaElement>(
+      'meta[name="initial-language"][data-product-language]',
+    )?.content;
+  }
+
+  /** Change language only through an advertised version of this product, on this store. */
+  static productLanguagePath(language: string): string | null {
+    if (!this.productLanguage() || !/^[a-z]{2,3}(-[a-z]{2})?$/.test(language)) return null;
+    const alternate = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')]
+      .find(link => link.hreflang.toLowerCase() === language);
+    if (!alternate) return null;
+    const url = this.httpUrl(alternate.href);
+    const path = window.location.pathname.match(/^(\/@[^/]+)?(?:\/[a-z-]+)?(\/product\/\d+(?:-[^/]+)?)$/);
+    if (!url || !path) return null;
+    const primary = (path[1] || "") + path[2];
+    const translated = (path[1] || "") + "/" + language + path[2];
+    const destination = new URL(url).pathname;
+    if (destination !== primary && destination !== translated) return null;
+    return destination + window.location.search + window.location.hash;
+  }
+
+  static releaseProductLanguage(): void {
+    if (!this.productLanguage()) return;
+    document.head.querySelector('meta[data-product-language]')?.removeAttribute("data-product-language");
+    document.head.querySelectorAll('link[rel="alternate"][hreflang][href*="/product/"]').forEach(link => link.remove());
+  }
+
   static onNavigation(
     to: RouteLocationNormalized,
     from: RouteLocationNormalized,
@@ -73,6 +101,7 @@ export class StorefrontSeo {
     this.path = to.path;
     this.navigation += 1;
     this.page = null;
+    this.releaseProductLanguage();
     this.clearPageSchemas();
     return true;
   }
@@ -466,7 +495,7 @@ export class StorefrontSeo {
     const canonical = canonicals.shift() || document.createElement("link");
     canonicals.forEach((node) => node.remove());
     canonical.rel = "canonical";
-    canonical.href = page.url;
+    canonical.href = this.preferredUrl(page.url);
     if (!canonical.isConnected) document.head.append(canonical);
     if (images.length) page.graph[0].image = images;
     this.writeSchema(page.graph);
@@ -616,6 +645,22 @@ export class StorefrontSeo {
           `/product/${product.id}${product.slug ? `-${encodeURIComponent(product.slug)}` : ""}`,
         )
       : this.canonical(shop);
+  }
+
+  private static preferredUrl(url: string): string {
+    const rules = document.head.querySelector<HTMLMetaElement>('meta[name="shop-canonical-categories"]')?.content;
+    if (!rules || !url.endsWith("-category")) return url;
+    try {
+      const prefix = url.slice(0, url.lastIndexOf("/") + 1);
+      const source = decodeURIComponent(url.slice(prefix.length, -9));
+      const names = JSON.parse(rules);
+      const name = Object.hasOwn(names, source) && names[source];
+      return typeof name === "string" && name && !/[/\\\x00-\x1f]/.test(name)
+        ? prefix + encodeURIComponent(name) + "-category"
+        : url;
+    } catch {
+      return url;
+    }
   }
 
   private static categoryUrl(category: Partial<Category>, shop: Partial<Shop>): string {

@@ -38,7 +38,7 @@ import {Shop} from "@selldone/core-js/models/shop/shop.model";
 import {defineComponent} from "vue";
 import {StorefrontShopHealthCheck} from "@app-storefront/helpers/StorefrontShopHealthCheck.ts";
 import {EventBus} from "@selldone/components-vue/utils/events/EventBus.ts";
-import {CurrencyHelper} from "@selldone/core-js/helper";
+import { CurrencyHelper } from "@selldone/core-js/helper/currency/CurrencyHelper";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import { ListingCompareStore } from "@selldone/components-vue/storefront/listing/compare/ListingCompareStore.ts";
 import {StorefrontSeo} from "../helpers/StorefrontSeo";
@@ -133,6 +133,17 @@ const StorefrontMixin = defineComponent({
 
       // Validate and fall back to English if the provided locale is not supported.
       if (!locale || !Language[locale]) locale = "en";
+
+      if (save_on_local && StorefrontSeo.productLanguage() !== locale) {
+        const path = StorefrontSeo.productLanguagePath(locale);
+        if (path) {
+          window.$storefront.database.language.setLanguage(locale);
+          window.location.assign(path);
+          return;
+        }
+        // A manually selected language with no dedicated URL still uses the ordinary language switch.
+        StorefrontSeo.releaseProductLanguage();
+      }
 
       // Set a global language object for temporary use, e.g., by a language selector component.
       window.$language = Language[locale];
@@ -472,8 +483,12 @@ const StorefrontMixin = defineComponent({
         visit_counted ||
         !!(window.SelldoneUser && sessionStorage.getItem("after-login-path"));
 
-      return window.$storefront.shop
-        .fetchShop(refresh)
+      // The Android bridge consumes the full shop. Older SDKs also keep the original request.
+      const client = window.$storefront.shop;
+      const request = typeof Android === "undefined" && typeof client.fetchStorefrontShop === "function"
+        ? client.fetchStorefrontShop(refresh)
+        : client.fetchShop(refresh);
+      return request
         .then(
           ({
             shop,
@@ -535,8 +550,9 @@ const StorefrontMixin = defineComponent({
             //...........................................................................
             // Set language by shop language:
             // 1. Saved by user on local:
-            let saved_local =
-              window.$storefront.database.language.getLanguage();
+            const productLanguage = StorefrontSeo.productLanguage();
+            let saved_local = productLanguage ? Language[productLanguage]
+              : window.$storefront.database.language.getLanguage();
 
             if (saved_local) {
               // Options:
@@ -545,9 +561,9 @@ const StorefrontMixin = defineComponent({
                 shop.options.find((i) => i.code === "languages");
 
               if (
-                language_option &&
+                productLanguage || (language_option &&
                 Array.isArray(language_option.value) &&
-                language_option.value.includes(saved_local.code)
+                language_option.value.includes(saved_local.code))
               ) {
                 console.log(
                   "🌐 Valid language on the local.",

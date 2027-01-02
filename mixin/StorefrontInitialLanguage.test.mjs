@@ -48,16 +48,19 @@ test("the first request asks for the saved language only when the shop offers it
   const start = app.indexOf("const saved_language =");
   const block = app.slice(start, app.indexOf("this.fetchBasketAndShop();", start)).replace(/}\s*$/, "");
   const languages = ["en", "zh-tw"];
-  const headerFor = (saved) => {
+  const headerFor = (saved, productLanguage = null) => {
     const window = {
       shop: {},
       axios: { defaults: { headers: { common: {} } } },
       $storefront: { database: { language: { getLanguage: () => (saved ? { code: saved } : null) } } },
     };
-    new Function("window", "ShopOptionsHelper", block).call({ shop: { language: "en" } }, window, { GetLanguages: () => languages });
+    new Function("window", "ShopOptionsHelper", "productLanguage", block).call(
+      { shop: { language: "en" } }, window, { GetLanguages: () => languages }, productLanguage,
+    );
     return window.axios.defaults.headers.common["X-Localization"];
   };
   assert.equal(headerFor("zh-tw"), "zh-tw");
+  assert.equal(headerFor("zh-tw", "fa"), "fa");
   assert.equal(headerFor("uz"), "en");
   assert.equal(headerFor(null), "en");
 });

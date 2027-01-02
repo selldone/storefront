@@ -58,7 +58,20 @@
       <s-shop-vendor-header :vendor-id="vendor_id"></s-shop-vendor-header>
 
       <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Products Listing ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
+      <p
+        v-if="!vendor_id && seoListing?.parent?.link_parts?.length"
+        class="mx-auto px-5 pt-4 text-start"
+        style="max-width: 76ch; white-space: pre-wrap"
+        dir="auto"
+      >
+        <template v-for="(part, index) in seoListing.parent.link_parts" :key="index">
+          <router-link v-if="part.path" :to="part.path">{{ part.text }}</router-link>
+          <template v-else>{{ part.text }}</template>
+        </template>
+      </p>
+
       <s-products-listing
+        ref="listing"
         :key="$route.path"
         :vendor-id="vendor_id"
         has-breadcrumb
@@ -78,6 +91,8 @@ import SProductsListing from "@selldone/components-vue/storefront/products/listi
 import SShopVendorHeader from "@selldone/components-vue/storefront/vendor/SShopVendorHeader.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import {StorefrontSeo} from "../../helpers/StorefrontSeo";
+import { computed, provide, useTemplateRef } from "vue";
+import type { Category } from "@selldone/core-js/models/shop/category/category.model";
 
 export default {
   name: "StorefrontPageProducts",
@@ -86,6 +101,21 @@ export default {
     SProductsListing,
   },
   mixins: [TemplateMixin],
+  setup() {
+    // The header slot and the grid share only this page's currently loaded category photos.
+    const listing = useTemplateRef<{ folders: Category[]; categoryImageEdge: number | null }>("listing");
+    provide("catalogCategoryImages", computed(() => {
+      const images = new Map();
+      const grid = listing.value;
+      if (!grid?.folders) return images;
+      for (const folder of grid.folders) {
+        if (folder.icon && folder.image_sizes?.[folder.icon]) {
+          images.set(folder.icon, { shopId: folder.shop_id, sizes: folder.image_sizes, edge: grid.categoryImageEdge });
+        }
+      }
+      return images;
+    }));
+  },
 
   /**
    * ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓

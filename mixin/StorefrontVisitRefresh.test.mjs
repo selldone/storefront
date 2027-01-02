@@ -10,7 +10,7 @@ const { outputText } = ts.transpileModule(source, {
 });
 
 /** One page load. `answers` are the answers of the server in order; an Error is a failed request. */
-function openPage(answers, { signedInByRedirect = false } = {}) {
+function openPage(answers, { signedInByRedirect = false, android, storefront } = {}) {
   const asked = [];
   const headers = {};
   let shop = {};
@@ -20,7 +20,7 @@ function openPage(answers, { signedInByRedirect = false } = {}) {
     $storefront: {
       currency: { code: "USD" },
       database: { language: { getLanguage: () => null } },
-      shop: { fetchShop: async (refresh) => {
+      shop: { fetchStorefrontShop: storefront, fetchShop: async (refresh) => {
         asked.push(refresh);
         const answer = answers.shift();
         if (answer instanceof Error) throw answer;
@@ -30,10 +30,11 @@ function openPage(answers, { signedInByRedirect = false } = {}) {
   };
   const storage = { getItem: () => (signedInByRedirect ? "/cart" : null), setItem() {} };
   const exports = {};
-  vm.runInNewContext(outputText, { exports, window, console, sessionStorage: storage, localStorage: storage, require(name) {
+  vm.runInNewContext(outputText, { exports, window, Android: android, console, sessionStorage: storage, localStorage: storage, require(name) {
     if (name === "vue") return { defineComponent: (component) => component };
     if (name.includes("NotificationService")) return { __esModule: true, default: { showLaravelError() {} } };
     if (name.includes("HealthCheck")) return { StorefrontShopHealthCheck: { Check() {} } };
+    if (name.includes("StorefrontSeo")) return { StorefrontSeo: { productLanguage: () => null } };
     if (name.includes("NativeAppInterface")) return { NativeInterfaceShop() {} };
     if (name.includes("StorefrontLocalStorages")) return { StorefrontLocalStorages: { GetSeenPopups: () => "seen-pops" } };
     return {};
@@ -46,6 +47,42 @@ function openPage(answers, { signedInByRedirect = false } = {}) {
   };
   return { asked, headers, load: () => page.fetchBasketAndShop(), shop: () => shop };
 }
+
+test("menu links are checked once per tree, including Page Builder links, while a new footer is checked on each visit", () => {
+  const source = readFileSync(new URL("../helpers/StorefrontShopHealthCheck.ts", import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const menus = [{ menu: [{ page: { content: { sections: [{ to: "/page" }] } } }] }];
+  const window = { shop: { menus } };
+  const exports = {};
+  vm.runInNewContext(outputText, { exports, window, console: { error() {} } });
+  const checked = [];
+  const router = { resolve(to) { checked.push(to); return to === "/gone" ? {} : { name: "page" }; } };
+  const check = exports.StorefrontShopHealthCheck.Check;
+  check(router, window.shop);
+  check(router, { menus, footer: { to: "/footer" } });
+  const changed = { menus: [{ menu: [{ to: "/gone" }] }] };
+  check(router, changed);
+  assert.equal(changed.menus[0].menu[0].to, null);
+  assert.deepEqual(checked, ["/page", "/footer", "/gone"]);
+});
+
+test("the browser opts in once and the Android bridge always receives a full shop", async () => {
+  const asked = [];
+  const storefront = async refresh => {
+    asked.push(refresh);
+    return { shop: { currencies: ["USD"] } };
+  };
+  const browser = openPage([], { storefront });
+  await browser.load();
+  assert.deepEqual(browser.asked, []);
+  const native = openPage([{ shop: { title: "Full" } }], { android: {}, storefront });
+  await native.load();
+  assert.deepEqual(native.asked, [false]);
+  assert.equal(native.shop().title, "Full");
+  assert.deepEqual(asked, [false]);
+});
 
 test("only the first load of a page is a visit", async () => {
   const popup = { content: "first" };

@@ -21,8 +21,10 @@ export class StorefrontShopHealthCheck {
    * @constructor
    */
   static Check(router, shop) {
-    console.log("🧿 Checking shop health...", shop.menus);
-    checkAndModifyRoutes(router, shop.menus);
+    // A matching shop response reuses the same menu tree we already checked at startup.
+    if (shop === window.shop || shop.menus !== window.shop?.menus) {
+      checkAndModifyRoutes(router, shop.menus);
+    }
     checkAndModifyRoutes(router, shop.footer);
   }
 }
